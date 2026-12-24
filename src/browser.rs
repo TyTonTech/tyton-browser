@@ -59,7 +59,7 @@ use webview2_com::{
     WindowCloseRequestedEventHandler,
 };
 use windows::core::{w, Interface, BOOL, HSTRING, PWSTR};
-use windows::Win32::Foundation::{HWND, POINT};
+use windows::Win32::Foundation::{ERROR_INVALID_STATE, HWND, POINT};
 use windows::Win32::System::Com::IStream;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_F4, VK_F6, VK_LBUTTON, VK_MBUTTON,
@@ -67,10 +67,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::{
-    AppendMenuW, CreatePopupMenu, DestroyMenu, GetCursorPos, GetSystemMetrics, IsChild,
-    MessageBoxW, SetForegroundWindow, TrackPopupMenu, WindowFromPoint, MB_ICONERROR, MB_OK,
-    MF_STRING, SM_CXICON, SM_CXSMICON, SYSTEM_METRICS_INDEX, TPM_NONOTIFY, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON,
+    AppendMenuW, CreatePopupMenu, DestroyMenu, DestroyWindow, GetCursorPos, GetSystemMetrics,
+    GetWindow, IsChild, MessageBoxW, SetForegroundWindow, TrackPopupMenu, WindowFromPoint,
+    GW_CHILD, MB_ICONERROR, MB_OK, MF_STRING, SM_CXICON, SM_CXSMICON, SYSTEM_METRICS_INDEX,
+    TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
 };
 use wry::{
     http::{header::CONTENT_TYPE, Request, Response},
@@ -130,8 +130,11 @@ const TOOLBAR_PROTOCOL: &str = "browser";
 const TOOLBAR_URL: &str = "browser://localhost/toolbar.html";
 const TOOLBAR_HTML: &str = include_str!("toolbar.html");
 
-/// WebView2 settings wry uses by default: no mini menu over selected text, no SmartScreen.
-const ENGINE_ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+/// No mini menu over selected text. wry's own default also turns off SmartScreen, Microsoft's
+/// warnings about dangerous websites and downloads, which this leaves on.
+const ENGINE_ARGUMENTS: &str = "--disable-features=msWebOOUI,msPdfOOUI";
+/// How long to wait for an older version, which may use other settings, to finish closing.
+const OLD_VERSION_TIME: Duration = Duration::from_secs(10);
 /// WebView2's own variable for extra settings. WebView2 ignores it once a program passes
 /// settings of its own, so the browser adds it itself (the test scripts use it to open
 /// the DevTools port).
@@ -244,7 +247,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let window = Rc::new(window);
     let blocker = SharedBlocker::default();
     let mut web_context = WebContext::new(Some(profile));
-    let toolbar = build_toolbar(&window, &mut web_context, proxy.clone())?;
+    let toolbar = start_engine(&window, &mut web_context, &proxy)?;
     let keyboard_in_toolbar = Rc::new(Cell::new(false));
     attach_keyboard(&toolbar, true, &keyboard_in_toolbar, &proxy)?;
     let factory = Rc::new(PageFactory {
@@ -1047,6 +1050,47 @@ fn start_blocker(folder: PathBuf, allowlist: PathBuf, proxy: EventLoopProxy<User
                 }
             }
         });
+}
+
+/// Makes the toolbar, which starts the engine. WebView2 refuses to while an older version of
+/// the browser, with other engine settings, still has the profile open. After an update that
+/// version is just closing, so this tries again for a while.
+fn start_engine(
+    window: &Window,
+    context: &mut WebContext,
+    proxy: &EventLoopProxy<UserEvent>,
+) -> Result<WebView, Box<dyn Error>> {
+    let deadline = Instant::now() + OLD_VERSION_TIME;
+    loop {
+        match build_toolbar(window, context, proxy.clone()) {
+            Err(error) if is_other_version_open(&error) => {
+                remove_child_windows(window);
+                if Instant::now() > deadline {
+                    return Err("An older version of the browser is still open. \
+                         Close its windows and try again."
+                        .into());
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            result => return Ok(result?),
+        }
+    }
+}
+
+/// wry leaves the empty window of a view it couldn't make, which would cover the pages.
+fn remove_child_windows(window: &Window) {
+    let window = HWND(window.hwnd() as _);
+    while let Ok(child) = unsafe { GetWindow(window, GW_CHILD) } {
+        if unsafe { DestroyWindow(child) }.is_err() {
+            return;
+        }
+    }
+}
+
+fn is_other_version_open(error: &wry::Error) -> bool {
+    use webview2_com::Error::WindowsError;
+    matches!(error, wry::Error::WebView2Error(WindowsError(error))
+        if error.code() == ERROR_INVALID_STATE.to_hresult())
 }
 
 fn build_toolbar(

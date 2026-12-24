@@ -14,7 +14,8 @@ It isn't signed, so Windows may ask whether you trust it. From then on it update
 
 ## Benchmarks
 
-Lower is better, except for video. Medians of 3 rounds, measured on 23 December 2026.
+Lower is better, except for video. Medians of 3 rounds, measured on 23 December 2026 with version
+0.4.1, before SmartScreen was turned on.
 
 | Used resources | TyTon Browser | Competitors |
 | --- | ---: | ---: |
@@ -53,8 +54,6 @@ How to read these numbers:
 
 - It is a personal project. Nobody has audited its security, and bigger browsers have teams for
   that. If security matters most to you, use one of those.
-- Microsoft's SmartScreen is turned off and nothing replaces it, so you get no warning about
-  known dangerous websites or downloads.
 - Pages run in Microsoft's WebView2 engine, which Windows keeps up to date with security fixes.
 - The program isn't signed. Updates come from this repository and are checked against GitHub's
   checksum, so they are as safe as the GitHub account that publishes them.
@@ -93,6 +92,8 @@ The first build takes a few minutes; later ones are quick. The finished program 
 - Built-in ad and tracker blocker (below).
 
 - Updates itself (below).
+- Microsoft's SmartScreen warns about dangerous websites and downloads. To do that, it sends
+  Microsoft information about the pages you visit and the files you download.
 
 Bookmarks are kept in `%LOCALAPPDATA%\PersonalBrowser\bookmarks.json`.
 
