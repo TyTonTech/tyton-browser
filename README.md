@@ -12,6 +12,54 @@ Download `tyton-browser.exe` from the
 of its own, such as `%LOCALAPPDATA%\Programs\TyTon Browser`, and open it. There is no installer.
 It isn't signed, so Windows may ask whether you trust it. From then on it updates itself.
 
+## Benchmarks
+
+Lower is better, except for video. Medians of 3 rounds, measured on 23 December 2026.
+
+| Used resources | TyTon Browser | Competitors |
+| --- | ---: | ---: |
+| Memory, 5 websites open | 1,001 MB | 1,918 MB |
+| Memory, empty page | 103 MB | 157 MB |
+| Processor time, 5 websites, first 30 s | 13.3 s | 28.9 s |
+
+| Full load, empty cache | TyTon Browser | Competitors |
+| --- | ---: | ---: |
+| weather.com | 0.42 s | 2.37 s |
+| theverge.com | 1.46 s | 5.29 s |
+| cnn.com | 1.51 s | 1.54 s |
+| wikipedia.org | 0.33 s | 0.33 s |
+| youtube.com | 1.79 s | 1.54 s |
+
+| Latency | TyTon Browser | Competitors |
+| --- | ---: | ---: |
+| First answer from the website, middle of the 5 sites | 133 ms | 104 ms |
+| Key press to drawn frame, inside the page | 0.6 ms | 0.7 ms |
+
+| Video, YouTube at 4K 60 | TyTon Browser | Competitors |
+| --- | ---: | ---: |
+| Resolution | 3840x2160 | 3840x2160 |
+| Frames per second | 60 | 60 |
+| Dropped frames | 0 | 0 |
+
+How to read these numbers:
+
+- "Competitors" is one popular browser built on Chromium, with default settings and no
+  extensions. Others may do better or worse.
+- One PC (Core Ultra 7 270K Plus, 32 GB, Radeon RX 7900 XT, Windows 11), with other programs
+  running. Websites change all the time, so expect other numbers.
+- On theverge.com, one of the competitor's 3 loads wasn't finished after 40 seconds.
+
+## Know before you use it
+
+- It is a personal project. Nobody has audited its security, and bigger browsers have teams for
+  that. If security matters most to you, use one of those.
+- Microsoft's SmartScreen is turned off and nothing replaces it, so you get no warning about
+  known dangerous websites or downloads.
+- Pages run in Microsoft's WebView2 engine, which Windows keeps up to date with security fixes.
+- The program isn't signed. Updates come from this repository and are checked against GitHub's
+  checksum, so they are as safe as the GitHub account that publishes them.
+- It has no extensions, password manager, sync between devices or private windows.
+
 ## Build it
 
 ```
@@ -121,7 +169,8 @@ The script only reads uBlock Origin's source files; it runs none of them.
 - `powershell -ExecutionPolicy Bypass -File tools\check-tabs.ps1` checks tabs, bookmarks and
   that logins survive a restart, in the real browser on local test pages. It also uses a
   throwaway data folder.
-- `tools\measure.ps1` compares memory, CPU and GPU use with Chrome while both play a video.
+- `tools\measure.ps1` compares memory, CPU and GPU use with a competitor's while both play a video.
+- `tools\benchmark.ps1` and `tools\benchmark-pages.ps1` make the numbers under Benchmarks.
 - Setting `TYTON_BROWSER_DATA` to a folder makes the browser keep all its data there
   instead of `%LOCALAPPDATA%\PersonalBrowser`.
 
