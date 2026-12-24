@@ -212,6 +212,10 @@ struct Ads {
     scripts: PageScripts,
     /// The next navigation is a page we held back and are now letting go.
     releasing: bool,
+    /// The address of the page being held back, until it is let go. WebView2 still sends out
+    /// the request of a navigation that was cancelled, so that request is answered here:
+    /// websites that get every page request twice take the browser for a robot.
+    holding: Option<String>,
 }
 
 type SharedAds = Rc<RefCell<Ads>>;
@@ -1587,6 +1591,7 @@ fn attach_ad_blocker(
                     ads.navigating_to = uri.clone();
                     ads.blocked = 0;
                     ads.generation += 1;
+                    ads.holding = None;
                     let change = if std::mem::take(&mut ads.releasing) {
                         // This is a page we held back and let go: its script is in place.
                         ScriptChange::None
@@ -1611,10 +1616,12 @@ fn attach_ad_blocker(
                 let replay = replay_for(&args);
                 if replay.is_some() {
                     args.SetCancel(true)?;
+                    state.borrow_mut().holding = Some(uri.clone());
                 }
                 // With no script to add, a do-nothing one marks when the removals are done.
                 let (site, script) = add.unwrap_or_default();
                 let script_text = HSTRING::from(if script.is_empty() { ";" } else { &script });
+                let held = state.clone();
                 let state = state.clone();
                 let registered_on = webview.clone();
                 let registering = webview.AddScriptToExecuteOnDocumentCreated(
@@ -1632,7 +1639,11 @@ fn attach_ad_blocker(
                                 }
                             }
                             if let (true, Some(replay)) = (current, replay) {
-                                state.borrow_mut().releasing = true;
+                                {
+                                    let mut ads = state.borrow_mut();
+                                    ads.releasing = true;
+                                    ads.holding = None;
+                                }
                                 if replay_navigation(&registered_on, replay, &uri).is_err() {
                                     state.borrow_mut().releasing = false;
                                 }
@@ -1643,6 +1654,7 @@ fn attach_ad_blocker(
                 );
                 if registering.is_err() && replay.is_some() {
                     // The script can't be registered: let the page load as it is.
+                    held.borrow_mut().holding = None;
                     args.SetCancel(false)?;
                 }
                 Ok(())
@@ -1683,6 +1695,11 @@ fn attach_ad_blocker(
                 let Some(args) = args else {
                     return Ok(());
                 };
+                if is_held_back(&state, &args)? {
+                    let response =
+                        environment.CreateWebResourceResponse(None, 204, w!("No Content"), w!(""))?;
+                    return args.SetResponse(&response);
+                }
                 let response = match judge_request(&state, &args)? {
                     Verdict::Allow => return Ok(()),
                     Verdict::Block => {
@@ -1769,6 +1786,25 @@ fn replay_navigation(
             ),
         }
     }
+}
+
+/// Whether this is the request of a page that is being held back (see `Ads::holding`).
+fn is_held_back(
+    ads: &SharedAds,
+    args: &ICoreWebView2WebResourceRequestedEventArgs,
+) -> windows::core::Result<bool> {
+    let ads = ads.borrow();
+    let Some(holding) = &ads.holding else {
+        return Ok(false);
+    };
+    let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
+    let mut uri = PWSTR::null();
+    unsafe {
+        args.ResourceContext(&mut context)?;
+        args.Request()?.Uri(&mut uri)?;
+    }
+    Ok(context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
+        && without_fragment(&take_pwstr(uri)) == without_fragment(holding))
 }
 
 /// Decides what happens to one request from the page.

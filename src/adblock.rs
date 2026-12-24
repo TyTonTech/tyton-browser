@@ -317,10 +317,14 @@ impl PageScripts {
     }
 }
 
+/// The same for every script made of the same lines: the blocking engine puts a site's
+/// scriptlets in a different order each time it is asked, which changes nothing.
 fn fingerprint(script: &str) -> u64 {
     use std::hash::{Hash, Hasher};
+    let mut lines: Vec<&str> = script.lines().collect();
+    lines.sort_unstable();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    script.hash(&mut hasher);
+    lines.hash(&mut hasher);
     hasher.finish()
 }
 
@@ -611,6 +615,29 @@ example.org###sponsored
         let mut scripts = PageScripts::default();
         let change = scripts.plan("https://www.youtube.com/watch?v=x", Some("S".into()));
         assert_eq!(change, update(&[], Some(("www.youtube.com", "S"))));
+    }
+
+    #[test]
+    fn a_registered_script_is_reused_when_its_scriptlets_change_order() {
+        let folder = temp_folder("order");
+        let mut list = TEST_LIST.to_string();
+        for name in ["aaa", "bbb", "ccc", "ddd", "eee", "fff"] {
+            list += &format!("example.org##+js(set, {name}, noopFunc)\n");
+            list += &format!("example.org##+js(aopr, {name})\n");
+        }
+        list += "example.org##+js(nostif, x)\nexample.org##+js(json-prune, y)\n";
+        std::fs::write(folder.join("easylist.txt"), list).unwrap();
+        let blocker = Blocker::load(&folder, folder.join("allowlist.txt")).unwrap();
+        let url = "https://example.org/page";
+        let first = blocker.page_script(url).unwrap();
+        assert!(first.contains("noopFunc"));
+
+        let mut scripts = PageScripts::default();
+        scripts.added("example.org".into(), &first, "id1".into());
+        for _ in 0..20 {
+            let change = scripts.plan(url, blocker.page_script(url));
+            assert_eq!(change, ScriptChange::None);
+        }
     }
 
     #[test]
