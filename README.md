@@ -10,7 +10,14 @@ driven through the [`wry`](https://github.com/tauri-apps/wry) and
 Download `tyton-browser.exe` from the
 [latest release](https://github.com/TyTonTech/tyton-browser/releases/latest), put it in a folder
 of its own, such as `%LOCALAPPDATA%\Programs\TyTon Browser`, and open it. There is no installer.
-It isn't signed, so Windows may ask whether you trust it. From then on it updates itself.
+From then on it updates itself.
+
+> [!NOTE]
+> **This app is not signed, so Windows will show a SmartScreen pop-up.** The first time you open
+> it, you will probably see "Windows protected your PC". That is because Windows doesn't know who
+> made the app, not because it found something harmful. If you downloaded it from this page and
+> want to run it, click **More info**, then **Run anyway**. Your web browser may also warn you
+> about the download. If you would rather not, you can read the code and build it yourself.
 
 ## Benchmarks
 
