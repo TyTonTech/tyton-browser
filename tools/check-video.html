@@ -1,0 +1,79 @@
+<!doctype html>
+<title>starting</title>
+<video id="v" src="/clip" muted playsinline style="width:100%"></video>
+<script>
+// Compares every frame the browser shows with small pictures of the frames ffmpeg decoded.
+const W = 64, H = 36, SIZE = W * H;
+const seconds = Number(new URLSearchParams(location.search).get("seconds") || 25);
+const video = document.getElementById("v");
+const canvas = new OffscreenCanvas(W, H);
+const context = canvas.getContext("2d", { willReadFrequently: true });
+context.imageSmoothingQuality = "high";
+const seen = [];
+window.result = null;
+
+function look(now, frame) {
+  context.drawImage(video, 0, 0, W, H);
+  seen.push({ now, time: frame.mediaTime, count: frame.presentedFrames, rgba: context.getImageData(0, 0, W, H).data });
+  video.requestVideoFrameCallback(look);
+}
+function centred(values) {
+  let sum = 0;
+  for (const value of values) sum += value;
+  return Float32Array.from(values, (value) => value - sum / SIZE);
+}
+function grey(rgba) {
+  const out = new Float32Array(SIZE);
+  for (let i = 0; i < SIZE; i++) out[i] = 0.2126 * rgba[4 * i] + 0.7152 * rgba[4 * i + 1] + 0.0722 * rgba[4 * i + 2];
+  return centred(out);
+}
+function difference(a, b) {
+  let sum = 0;
+  for (let i = 0; i < SIZE; i++) sum += Math.abs(a[i] - b[i]);
+  return sum / SIZE;
+}
+function finish(error) {
+  if (window.result) return;
+  const quality = video.getVideoPlaybackQuality();
+  const report = { error, shown: seen.length, played: video.currentTime, size: video.videoWidth + "x" + video.videoHeight,
+    dropped: quality.droppedVideoFrames, total: quality.totalVideoFrames, steppedBack: 0, timeWentBack: 0, longestGapMs: 0, missed: 0, examples: [] };
+  let previous = null, last = null, errors = 0;
+  for (const frame of seen) {
+    const picture = grey(frame.rgba);
+    const middle = Math.round(frame.time * 24000 / 1001);
+    const from = Math.max(0, middle - 24), to = Math.min(reference.length - 1, middle + 24);
+    let best = from, least = Infinity, leastLater = Infinity;
+    for (let i = from; i <= to; i++) {
+      const d = difference(picture, reference[i]);
+      if (d < least) { least = d; best = i; }
+      if (previous !== null && i >= previous && d < leastLater) leastLater = d;
+    }
+    errors += least;
+    // Only counts when the earlier picture fits clearly better, so still scenes don't count.
+    if (previous !== null && best < previous && leastLater > least * 1.5 + 0.5) {
+      report.steppedBack++;
+      if (report.examples.length < 8) report.examples.push(`${frame.time.toFixed(3)}s: ${previous} then ${best}`);
+    }
+    if (last) {
+      if (frame.time < last.time) report.timeWentBack++;
+      report.longestGapMs = Math.max(report.longestGapMs, Math.round(frame.now - last.now));
+      report.missed += frame.count - last.count - 1;
+    }
+    previous = best;
+    last = frame;
+  }
+  report.averageDifference = +(errors / Math.max(1, seen.length)).toFixed(2);
+  window.result = report;
+  document.title = "done";
+}
+let reference = [];
+video.onerror = () => finish("video error: " + video.error.message);
+(async () => {
+  const all = new Uint8Array(await (await fetch("/frames")).arrayBuffer());
+  for (let at = 0; at + SIZE <= all.length; at += SIZE) reference.push(centred(all.subarray(at, at + SIZE)));
+  video.requestVideoFrameCallback(look);
+  await video.play();
+  document.title = "playing";
+  setTimeout(finish, seconds * 1000);
+})().catch((error) => finish(String(error)));
+</script>
