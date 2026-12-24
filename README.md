@@ -7,17 +7,24 @@ driven through the [`wry`](https://github.com/tauri-apps/wry) and
 
 ## Get it
 
-Download `tyton-browser.exe` from the
-[latest release](https://github.com/TyTonTech/tyton-browser/releases/latest), put it in a folder
-of its own, such as `%LOCALAPPDATA%\Programs\TyTon Browser`, and open it. There is no installer.
-From then on it updates itself.
+**[Download the installer](https://github.com/TyTonTech/tyton-browser/releases/latest/download/TyTon-Browser-Setup.exe)**
+and open it. It needs no administrator rights, and from then on the browser updates itself.
+
+Installing it again repairs the program and keeps your logins and bookmarks. So does uninstalling
+it, from Windows' list of installed apps: to remove your data as well, delete
+`%LOCALAPPDATA%\PersonalBrowser` afterwards.
+
+Without the installer: download `tyton-browser.exe` from the
+[latest release](https://github.com/TyTonTech/tyton-browser/releases/latest), put it in a folder of
+its own and open it.
 
 > [!NOTE]
 > **This app is not signed, so Windows will show a SmartScreen pop-up.** The first time you open
-> it, you will probably see "Windows protected your PC". That is because Windows doesn't know who
-> made the app, not because it found something harmful. If you downloaded it from this page and
-> want to run it, click **More info**, then **Run anyway**. Your web browser may also warn you
-> about the download. If you would rather not, you can read the code and build it yourself.
+> the installer, you will probably see "Windows protected your PC". That is because Windows
+> doesn't know who made the app, not because it found something harmful. If you downloaded it
+> from this page and want to run it, click **More info**, then **Run anyway**. Your web browser
+> may also warn you about the download. If you would rather not, you can read the code and build
+> it yourself.
 
 ## Benchmarks
 
@@ -198,6 +205,7 @@ The script only reads uBlock Origin's source files; it runs none of them.
 - `assets/icon.ico` is the icon (the TyTon bot), and `build.rs` puts it into the .exe. To change
   it, run `python -I tools/build_icon.py picture.png assets/icon.ico` with a square 1024 px
   picture; the crop positions are at the top of that script.
+- `installer/tyton-browser.iss` makes the installer, with [Inno Setup](https://jrsoftware.org/isinfo.php).
 - `tools/` holds the test and measuring scripts, and the scripts that bundle uBlock Origin's
   scriptlets and make the icon.
 
