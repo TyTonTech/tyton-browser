@@ -58,9 +58,10 @@ use webview2_com::{
     WebMessageReceivedEventHandler, WebResourceRequestedEventHandler,
     WindowCloseRequestedEventHandler,
 };
-use windows::core::{w, Interface, BOOL, HSTRING, PWSTR};
+use windows::core::{w, Interface, BOOL, HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{ERROR_INVALID_STATE, HWND, POINT};
 use windows::Win32::System::Com::IStream;
+use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_F4, VK_F6, VK_LBUTTON, VK_MBUTTON,
     VK_MENU, VK_NEXT, VK_PRIOR, VK_RBUTTON, VK_SHIFT, VK_TAB,
@@ -86,6 +87,9 @@ use crate::tabs::{TabId, Tabs};
 use crate::updates;
 
 const APP_NAME: &str = "TyTon Browser";
+/// While this exists, the installer and uninstaller (installer/tyton-browser.iss) ask to close
+/// the browser first.
+const RUNNING_MUTEX: PCWSTR = w!("TyTonBrowserIsRunning");
 /// The icon's number inside the .exe, set in build.rs.
 const APP_ICON: u16 = 1;
 /// Folder under %LOCALAPPDATA% for cookies, logins, cache, settings and filter lists. It has the
@@ -217,6 +221,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     if reopened_from_explorer() {
         return Ok(());
     }
+
+    // Windows removes it when the last browser quits.
+    let _ = unsafe { CreateMutexW(None, false, RUNNING_MUTEX) };
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();

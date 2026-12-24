@@ -40,11 +40,19 @@ jobs:
           echo "release=$release" >> "$GITHUB_OUTPUT"
       - if: steps.version.outputs.release == 'true'
         run: cargo build --release --locked
+      # GitHub's Windows machines come with Inno Setup.
+      - if: steps.version.outputs.release == 'true'
+        name: Make the installer
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q installer\tyton-browser.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - if: steps.version.outputs.release == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: program
-          path: target/release/tyton-browser.exe
+          path: |
+            target/release/tyton-browser.exe
+            target/release/TyTon-Browser-Setup.exe
           if-no-files-found: error
 
   # Apart from the build, so that only this short job may write to the repository.
@@ -63,5 +71,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          gh release create "v$VERSION" tyton-browser.exe --repo "$GITHUB_REPOSITORY" \
+          gh release create "v$VERSION" TyTon-Browser-Setup.exe tyton-browser.exe --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --title "TyTon Browser $VERSION" --generate-notes --latest
