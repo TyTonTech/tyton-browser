@@ -1,6 +1,6 @@
 [package]
 name = "tyton-browser"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2021"
 description = "A lightweight personal web browser for Windows, built on WebView2"
 license = "GPL-3.0-only"

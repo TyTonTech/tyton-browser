@@ -57,9 +57,9 @@ didn't lose anyone's logins.
 
 The browser looks at this repository's newest release shortly after it starts, and every 3 hours
 while it is open. A newer version is downloaded, checked against the SHA-256 checksum GitHub
-lists for it, and put in the program's place. An Update button then appears in the toolbar: it
-restarts the browser with the same tabs. Without a click, the new version runs the next time the
-browser is opened. Logins, bookmarks and settings are in another folder and aren't touched.
+lists for it, and put in the program's place. An "Update available" button then appears in the
+toolbar: it restarts the browser with the same tabs. Without a click, the new version runs the
+next time the browser is opened. Logins, bookmarks and settings are in another folder and aren't touched.
 
 To publish an update, raise `version` in `Cargo.toml`, run `cargo build` so that `Cargo.lock`
 follows, and push to `main`. GitHub then runs the tests, builds the program and publishes it as
