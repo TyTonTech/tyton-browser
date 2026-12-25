@@ -213,8 +213,8 @@ struct Ads {
     /// The next navigation is a page we held back and are now letting go.
     releasing: bool,
     /// The address of the page being held back, until it is let go. WebView2 still sends out
-    /// the request of a navigation that was cancelled, so that request is answered here:
-    /// websites that get every page request twice take the browser for a robot.
+    /// the request of a navigation that was cancelled, so that request is answered here,
+    /// or the website would get every page request twice.
     holding: Option<String>,
 }
 
@@ -1696,8 +1696,12 @@ fn attach_ad_blocker(
                     return Ok(());
                 };
                 if is_held_back(&state, &args)? {
-                    let response =
-                        environment.CreateWebResourceResponse(None, 204, w!("No Content"), w!(""))?;
+                    let response = environment.CreateWebResourceResponse(
+                        None,
+                        204,
+                        w!("No Content"),
+                        w!(""),
+                    )?;
                     return args.SetResponse(&response);
                 }
                 let response = match judge_request(&state, &args)? {
