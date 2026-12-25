@@ -1,0 +1,122 @@
+<!doctype html>
+<title>working</title>
+<!-- For endure-on-pc.py's part "kinds": one kind of content for about two seconds, such as "kinds.html?canvas".
+     The title begins with "done" when it is over, and says what didn't work. -->
+<style>
+  body { margin: 0; font: 16px sans-serif; }
+  .styled { position: relative; float: left; width: 300px; height: 200px; margin: 20px; animation: turn 1s infinite alternate linear; }
+  @keyframes turn { from { transform: perspective(600px) rotateY(-30deg); } to { transform: perspective(600px) rotateY(30deg) scale(1.1); } }
+</style>
+<body>
+<script>
+const SECONDS = 2;
+const WORDS = "The quick brown fox jumps over the lazy dog 0123456789 ÄÖÜ äöü ß ";
+
+/** Calls `draw` for each picture of the next two seconds. */
+async function animate(draw) {
+  const start = performance.now();
+  for (let count = 0; performance.now() < start + SECONDS * 1000; count++) {
+    draw(count, await new Promise(requestAnimationFrame));
+  }
+}
+
+function add(name, properties = {}, style = "") {
+  const element = Object.assign(document.createElement(name), properties);
+  element.style.cssText += style;
+  document.body.append(element);
+  return element;
+}
+
+const scroll = () => animate(() => scrollBy(0, 60));
+
+const kinds = {
+  async text() {
+    for (let size = 8; size < 72; size++) {
+      add("p", { textContent: WORDS.repeat(6) }, `font: ${size % 4 ? "" : "italic bold"} ${size}px ${["serif", "sans-serif", "monospace"][size % 3]}`);
+    }
+    await scroll();
+  },
+
+  async pictures() {
+    const all = Array.from({ length: 24 }, (_, number) => add("img", { src: `/picture?${number}` }, "display: block"));
+    await Promise.all(all.map(image => image.decode()));
+    await animate(() => scrollBy(0, 300));
+  },
+
+  async styles() {
+    const styles = [
+      "background: linear-gradient(45deg, red, gold, blue); box-shadow: 0 0 40px 10px black", "background: conic-gradient(red, gold, lime, blue, red); border-radius: 50%",
+      "background: radial-gradient(circle, white, navy); filter: blur(6px)", "background: teal; filter: drop-shadow(10px 10px 8px black) hue-rotate(90deg) saturate(3)",
+      "background: repeating-linear-gradient(30deg, #333 0 10px, #eee 10px 20px); mask-image: radial-gradient(black, transparent)",
+      "background: crimson; mix-blend-mode: multiply", "background: orange; mix-blend-mode: color-dodge; opacity: 0.7", "background: #0808; backdrop-filter: blur(12px)",
+      "border: 20px double purple; border-radius: 40px 10px", "border: 16px dashed green; outline: 8px dotted red", "background: plum; clip-path: polygon(50% 0, 100% 100%, 0 80%)",
+      "font: bold 60px serif; -webkit-text-stroke: 2px red; text-shadow: 0 0 20px blue; color: white",
+    ];
+    for (let number = 0; number < 3 * styles.length; number++) {
+      add("div", { className: "styled", textContent: WORDS }, styles[number % styles.length]);
+    }
+    await scroll();
+  },
+
+  async canvas() {
+    const context = add("canvas", { width: 1920, height: 1080 }).getContext("2d");
+    const stamp = new OffscreenCanvas(256, 256);
+    const small = stamp.getContext("2d");
+    small.fillStyle = "gold";
+    small.arc(128, 128, 120, 0, 7);
+    small.fill();
+    await animate(count => {
+      context.fillStyle = `hsl(${count} 60% 50%)`;
+      context.fillRect(0, 0, 1920, 1080);
+      for (let step = 0; step < 100; step++) {
+        const [x, y] = [(step * 97 + count * 3) % 1800, (step * 53 + count) % 1000];
+        context.drawImage(stamp, x, y, 64 + step, 64 + step);
+        context.beginPath();
+        context.moveTo(x, y);
+        context.bezierCurveTo(x + 100, y - 80, x + 50, y + 150, x + 200, y + 20);
+        context.stroke();
+        context.fillText(WORDS, y, x % 1080);
+      }
+    });
+    context.getImageData(0, 0, 10, 10);
+  },
+
+  async webgpu() {
+    if (!navigator.gpu) {
+      throw new Error("no WebGPU here");
+    }
+    const device = await (await navigator.gpu.requestAdapter()).requestDevice();
+    const context = add("canvas", { width: 1920, height: 1080 }).getContext("webgpu");
+    const format = navigator.gpu.getPreferredCanvasFormat();
+    context.configure({ device, format });
+    const module = device.createShaderModule({ code: `
+      @vertex fn corner(@builtin(vertex_index) index: u32, @builtin(instance_index) one: u32) -> @builtin(position) vec4f {
+        let at = array(vec2f(0, 0.1), vec2f(-0.1, -0.1), vec2f(0.1, -0.1))[index];
+        return vec4f(at + vec2f(f32(one % 20) / 10 - 0.95, f32(one / 20) / 10 - 0.95), 0, 1);
+      }
+      @fragment fn color() -> @location(0) vec4f { return vec4f(1, 0.7, 0.2, 1); }` });
+    const pipeline = device.createRenderPipeline({ layout: "auto", vertex: { module }, fragment: { module, targets: [{ format }] } });
+    await animate(count => {
+      const encoder = device.createCommandEncoder();
+      const pass = encoder.beginRenderPass({
+        colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: "clear", storeOp: "store", clearValue: [0, count % 2, 0.3, 1] }] });
+      pass.setPipeline(pipeline);
+      pass.draw(3, 400);
+      pass.end();
+      device.queue.submit([encoder.finish()]);
+    });
+  },
+
+  /** "film=" and a name from the folder of films. */
+  async film(name) {
+    const video = add("video", { src: `/${name}`, autoplay: true, muted: true }, "width: 100%");
+    await new Promise((done, failed) => {
+      video.ontimeupdate = () => video.currentTime > SECONDS && done();
+      video.onerror = () => failed(new Error(video.error.message));
+    });
+  },
+};
+
+const [kind, option] = decodeURIComponent(location.search.slice(1)).split("=");
+kinds[kind](option).then(() => { document.title = "done"; }, error => { document.title = `done, but ${error.message}`; });
+</script>

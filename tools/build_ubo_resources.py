@@ -1,11 +1,11 @@
 """Packages uBlock Origin's scriptlets and stand-in files for the built-in ad blocker.
 
 Reads uBlock Origin's source files as text (nothing from them is run) and writes the
-JSON list of resources that the adblock engine loads (src/ubo-resources.json). Run it
+JSON list of resources that the adblock engine loads (tyton/shield/stand-ins.json). Run it
 again to pick up newer scriptlets when uBlock Origin updates them:
 
     git clone --depth 1 https://github.com/gorhill/uBlock.git ubo
-    python -I tools/build_ubo_resources.py ubo src/ubo-resources.json
+    python -I tools/build_ubo_resources.py ubo tyton/shield/stand-ins.json
 
 uBlock Origin is GPLv3; these files come from https://github.com/gorhill/uBlock.
 """

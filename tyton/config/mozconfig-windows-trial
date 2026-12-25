@@ -1,0 +1,5 @@
+# For trying things out at full speed, or almost: like the build for users, but optimised in pieces. That takes a third
+# of the time and of the memory.
+. "$topsrcdir/tyton/config/mozconfig-windows-release"
+
+export MOZ_LTO=${TYTON_LTO:-thin},cross

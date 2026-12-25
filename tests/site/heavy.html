@@ -1,0 +1,11 @@
+<!doctype html>
+<title>Heavy</title>
+<p>What this page made while it loaded and no longer needs:</p>
+<script>
+  let rubbish = [];
+  for (let number = 0; number < 400000; number++) {
+    rubbish.push({ number, text: `text ${number}` });
+  }
+  document.body.append(rubbish.length, " things");
+  rubbish = null;
+</script>

@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Frame</title>
+<body style="background: #fec">
+<button id="full" onclick="document.body.requestFullscreen()" style="position: absolute; left: 20px; top: 20px; width: 100px; height: 40px">full</button>
+<a id="link" href="two.html" style="position: absolute; left: 20px; top: 100px">link in the frame</a>
+<script>
+  addEventListener("fullscreenchange", () => {
+    parent.postMessage(document.fullscreenElement ? "full" : "small", "*");
+  });
+</script>

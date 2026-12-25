@@ -1,0 +1,27 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# The built-in ad and tracker blocker.
+
+XPIDL_MODULE = "tyton"
+XPIDL_SOURCES += ["nsITytonShield.idl"]
+XPCOM_MANIFESTS += ["components.conf"]
+
+EXPORTS.mozilla.tyton += ["Shield.h"]
+UNIFIED_SOURCES += [
+    "PageNames.cpp",
+    "Shield.cpp",
+]
+SOURCE_HEADERS += ["PageNames.h"]
+LOCAL_INCLUDES += [
+    "/netwerk/base",
+    "/netwerk/protocol/http",
+]
+
+if CONFIG["COMPILE_ENVIRONMENT"]:
+    CbindgenHeader("shield_ffi.h", inputs=["/tyton/shield/rust"])
+    EXPORTS.mozilla.tyton += ["!shield_ffi.h"]
+
+FINAL_LIBRARY = "xul"
+include("/ipc/chromium/chromium-config.mozbuild")

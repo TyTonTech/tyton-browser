@@ -1,0 +1,222 @@
+<!doctype html>
+<title>WebGL</title>
+<!-- For record-profile.py: a 3D scene as games and maps draw them, with thousands of small orders for the graphics card.
+     Mozilla's own recording has none (bugzilla.mozilla.org 2090025). The title becomes "done", or says what went wrong. -->
+<body style="margin: 0"><canvas width="1200" height="800"></canvas>
+<script>
+const SECONDS = 20; // for each of the two versions of WebGL
+const THINGS = 1500; // drawn in each picture, each with orders of its own
+
+const VERTEX = `
+  attribute vec3 position, normal; attribute vec2 place;
+  uniform mat4 view, model; uniform vec3 light; uniform float time;
+  varying vec2 at; varying float shine;
+  void main() {
+    at = place + time * 0.01;
+    shine = max(0.2, dot(normalize(mat3(model) * normal), light));
+    gl_Position = view * model * vec4(position, 1.0);
+  }`;
+const FRAGMENTS = [
+  "gl_FragColor = vec4(texture2D(skin, at).rgb * shine, 1.0);",
+  "gl_FragColor = vec4(tint.rgb * shine, tint.a);",
+  "gl_FragColor = mix(texture2D(skin, at), tint, 0.5) * shine;",
+].map(line => `
+  precision mediump float;
+  varying vec2 at; varying float shine;
+  uniform sampler2D skin; uniform vec4 tint;
+  void main() { ${line} }`);
+
+function program(gl, fragment) {
+  const result = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(shader));
+    }
+    gl.attachShader(result, shader);
+  }
+  ["position", "normal", "place"].forEach((name, index) => gl.bindAttribLocation(result, index, name));
+  gl.linkProgram(result);
+  if (!gl.getProgramParameter(result, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(result));
+  }
+  const uniforms = {};
+  for (let index = gl.getProgramParameter(result, gl.ACTIVE_UNIFORMS); index--; ) {
+    const { name } = gl.getActiveUniform(result, index);
+    uniforms[name] = gl.getUniformLocation(result, name);
+  }
+  return { program: result, uniforms };
+}
+
+/** A ball with `size` rings: 8 numbers for each corner. */
+function ball(gl, size) {
+  const corners = [];
+  const order = [];
+  for (let ring = 0; ring <= size; ring++) {
+    for (let step = 0; step <= size; step++) {
+      const [up, round] = [(ring / size) * Math.PI, (step / size) * 2 * Math.PI];
+      const point = [Math.sin(up) * Math.cos(round), Math.cos(up), Math.sin(up) * Math.sin(round)];
+      corners.push(...point, ...point, step / size, ring / size);
+      if (ring < size && step < size) {
+        const first = ring * (size + 1) + step;
+        order.push(first, first + 1, first + size + 1, first + 1, first + size + 2, first + size + 1);
+      }
+    }
+  }
+  const shape = { corners: gl.createBuffer(), order: gl.createBuffer(), count: order.length, points: new Float32Array(corners) };
+  gl.bindBuffer(gl.ARRAY_BUFFER, shape.corners);
+  gl.bufferData(gl.ARRAY_BUFFER, shape.points, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, shape.order);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(order), gl.STATIC_DRAW);
+  return shape;
+}
+
+function skin(gl, number) {
+  const picture = new OffscreenCanvas(128, 128);
+  const context = picture.getContext("2d");
+  context.fillStyle = `hsl(${number * 40}, 70%, 60%)`;
+  context.fillRect(0, 0, 128, 128);
+  context.fillStyle = "white";
+  context.fillText(`skin ${number}`, 20, 60);
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  return texture;
+}
+
+/** What is drawn into a texture first, as for shadows and mirrors. */
+function mirror(gl) {
+  const [frame, texture, depth] = [gl.createFramebuffer(), gl.createTexture(), gl.createRenderbuffer()];
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 256, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, 256, 256);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+  return { frame, texture };
+}
+
+function* pictures(kind) {
+  const canvas = document.querySelector("canvas");
+  canvas.replaceWith(canvas.cloneNode());
+  const gl = document.querySelector("canvas").getContext(kind, { antialias: true });
+  if (!gl) {
+    throw new Error(`no ${kind}`);
+  }
+  const arrays = gl.getExtension("OES_vertex_array_object"); // part of WebGL 2 by itself
+  const programs = FRAGMENTS.map(fragment => program(gl, fragment));
+  const skins = Array.from({ length: 9 }, (_, number) => skin(gl, number));
+  const shapes = [6, 10, 16, 24].map(size => ball(gl, size));
+  const { frame, texture } = mirror(gl);
+  const instanced = kind === "webgl2" && programs[0];
+  const view = new Float32Array([1.2, 0, 0, 0, 0, 1.8, 0, 0, 0, 0, -1.02, -1, 0, 0, 28, 30]);
+  const model = new Float32Array(16);
+  gl.enable(gl.DEPTH_TEST);
+
+  const point = shape => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, shape.corners);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, shape.order);
+    [[3, 0], [3, 12], [2, 24]].forEach(([size, from], index) => {
+      gl.enableVertexAttribArray(index);
+      gl.vertexAttribPointer(index, size, gl.FLOAT, false, 32, from);
+    });
+  };
+  for (const shape of shapes.slice(2)) {
+    // Half of them keep their setup in one object, as newer engines for games do.
+    shape.setup = arrays ? arrays.createVertexArrayOES() : gl.createVertexArray();
+    arrays ? arrays.bindVertexArrayOES(shape.setup) : gl.bindVertexArray(shape.setup);
+    point(shape);
+  }
+  const bind = setup => (arrays ? arrays.bindVertexArrayOES(setup) : gl.bindVertexArray(setup));
+
+  const draw = (time, things, seen) => {
+    gl.clearColor(0.1, 0.1, 0.2, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    for (let number = 0; number < things; number++) {
+      const { program, uniforms } = programs[number % 3];
+      const shape = shapes[number % 4];
+      gl.useProgram(program);
+      gl.uniformMatrix4fv(uniforms.view, false, view);
+      gl.uniform3f(uniforms.light, 0.4, 0.7, 0.6);
+      gl.uniform1f(uniforms.time, time);
+      if (uniforms.tint) {
+        gl.uniform4f(uniforms.tint, (number % 7) / 7, 0.5, (number % 5) / 5, 0.7);
+      }
+      if (uniforms.skin) {
+        gl.activeTexture(gl.TEXTURE0 + (number % 2));
+        gl.bindTexture(gl.TEXTURE_2D, number % 50 ? skins[number % 9] : seen);
+        gl.uniform1i(uniforms.skin, number % 2);
+      }
+      if (number % 3 === 1) {
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.depthMask(false);
+      }
+      const turn = time / 1000 + number;
+      model.set([Math.cos(turn), 0, Math.sin(turn), 0, 0, 1, 0, 0, -Math.sin(turn), 0, Math.cos(turn), 0]);
+      model.set([((number * 7) % 50) - 25, ((number * 13) % 30) - 15, -((number * 3) % 40), 1], 12);
+      gl.uniformMatrix4fv(uniforms.model, false, model);
+      bind(shape.setup ?? null);
+      if (!shape.setup) {
+        point(shape);
+      }
+      if (number % 100 === 0) {
+        shape.points[number % shape.points.length] *= 1.0001; // something that moves by itself
+        gl.bindBuffer(gl.ARRAY_BUFFER, shape.corners);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, shape.points);
+      }
+      gl.drawElements(gl.TRIANGLES, shape.count, gl.UNSIGNED_SHORT, 0);
+      if (number % 3 === 1) {
+        gl.disable(gl.BLEND);
+        gl.depthMask(true);
+      }
+    }
+    if (instanced) {
+      gl.drawElementsInstanced(gl.TRIANGLES, shapes[3].count, gl.UNSIGNED_SHORT, 0, 20);
+    }
+  };
+
+  for (let turn = 0; ; turn++) {
+    const time = performance.now();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+    gl.viewport(0, 0, 256, 256);
+    draw(time, 60, skins[0]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, 1200, 800);
+    draw(time, THINGS, texture);
+    if (turn % 10 === 0) {
+      gl.bindTexture(gl.TEXTURE_2D, skins[turn % 9]);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, turn % 64, 0, 64, 64, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(64 * 64 * 4));
+      gl.readPixels(turn % 1000, 100, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); // what is under the mouse?
+      const error = gl.getError();
+      if (error) {
+        throw new Error(`error ${error} in picture ${turn} of ${kind}`);
+      }
+    }
+    yield;
+  }
+}
+
+(async () => {
+  const drawn = [];
+  for (const kind of ["webgl", "webgl2"]) {
+    const next = pictures(kind);
+    const end = performance.now() + SECONDS * 1000;
+    for (drawn.push(0); performance.now() < end; drawn[drawn.length - 1]++) {
+      next.next();
+      await new Promise(requestAnimationFrame);
+    }
+  }
+  document.title = `done, ${drawn.join(" and ")} pictures`;
+})().catch(error => {
+  document.title = `failed: ${error}`;
+});
+</script>

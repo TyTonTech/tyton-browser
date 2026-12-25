@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Video</title>
+<style>video { display: block; width: 640px; height: 360px; background: black }</style>
+<video controls></video>
+<script>
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 360;
+  const context = canvas.getContext("2d");
+  setInterval(() => {
+    context.fillStyle = `hsl(${Date.now() / 20 % 360} 80% 50%)`;
+    context.fillRect(0, 0, 640, 360);
+  }, 50);
+  const video = document.querySelector("video");
+  video.srcObject = canvas.captureStream(20);
+  video.play().then(() => { document.title = "Video plays"; });
+</script>

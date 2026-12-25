@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Page one</title>
+<link rel="icon" href="icon.png">
+<style>
+  body { font: 16px sans-serif; margin: 30px; background: #fff; color: #222; }
+  #box { background: #cde; padding: 20px; }
+</style>
+<h1>Page one</h1>
+<p>
+  <a id="same" href="two.html">same tab</a> ·
+  <a id="blank" href="two.html" target="_blank">new tab</a> ·
+  <button id="open" onclick="opened = window.open('two.html')">window.open</button> ·
+  <button id="popup" onclick="opened = window.open('two.html', 'p', 'width=500,height=400')">popup</button> ·
+  <button id="full" onclick="box.requestFullscreen()">fullscreen</button>
+</p>
+<div id="box">
+  <input id="text" value="type here">
+  <select id="choice"><option>one<option>two<option>three</select>
+</div>
+<p>
+  <button id="alert" onclick="alert('hello from the page'); document.title = 'after alert'">alert</button>
+  <button id="confirm" onclick="document.title = 'answer ' + confirm('sure?')">confirm</button>
+  <button id="prompt" onclick="document.title = 'text ' + prompt('name?', 'x')">prompt</button>
+  <button id="lock" onclick="document.body.requestPointerLock()">pointer lock</button>
+</p>
+<form id="form" action="two.html"><input id="needed" name="q" required> <button id="send">send</button></form>
+<p><img id="image" src="icon.png" width="64" height="64" title="a tooltip"></p>
+<p id="words">Some words to find: walrus, badger, walrus.</p>

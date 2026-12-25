@@ -1,0 +1,916 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#f3f3f3, #202020);
+  --strip: light-dark(#e4e4e4, #161616);
+  --fg: light-dark(#1b1b1b, #e6e6e6);
+  --field: light-dark(#ffffff, #2c2c2c);
+  --field-hover: light-dark(#fafafa, #323232);
+  --border: light-dark(#d6d6d6, #3a3a3a);
+  --hover: light-dark(rgba(0, 0, 0, 0.07), rgba(255, 255, 255, 0.08));
+  --press: light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.13));
+  --accent: light-dark(#005fb8, #60cdff);
+  --warning: light-dark(#b3261e, #ff9a8f);
+  --recording: #e5484d;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--fg);
+  font: 13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  user-select: none;
+  -moz-user-focus: ignore;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ---- The rows at the top ---- */
+
+#toolbox {
+  position: relative;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+}
+
+#strip,
+#controls,
+#bookmarks {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+}
+
+#strip {
+  height: 38px;
+  padding: 4px 8px 0;
+  background: var(--strip);
+}
+
+#controls {
+  height: 40px;
+  gap: 2px;
+  padding: 0 8px;
+}
+
+#bookmarks {
+  height: 32px;
+  padding: 0 8px 4px;
+}
+
+button {
+  appearance: none;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  display: grid;
+  place-items: center;
+}
+
+button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+button:active:not(:disabled) {
+  background: var(--press);
+}
+
+button:disabled {
+  opacity: 0.35;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---- Tabs ---- */
+
+#tabs {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.tab {
+  position: relative;
+  flex: 0 1 auto;
+  width: 220px;
+  min-width: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 6px 0 12px;
+  box-sizing: border-box;
+  border-radius: 8px 8px 0 0;
+}
+
+.tab:hover {
+  background: var(--hover);
+}
+
+.tab.active {
+  background: var(--bg);
+  min-width: 90px;
+}
+
+/* A thin line between tabs that have no background of their own. */
+.tab:not(.active)::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  height: 16px;
+  border-right: 1px solid var(--border);
+}
+
+.tab .title,
+.bookmark .title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tab .title {
+  flex: 1;
+  min-width: 0;
+}
+
+.tab.asleep {
+  opacity: 0.6;
+}
+
+.tab button {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+}
+
+.tab .close svg {
+  width: 11px;
+  height: 11px;
+}
+
+.tab:not(.recording) .recording,
+.tab:not(.audible) .sound,
+.tab:not(.muted) .slash,
+.tab.muted .waves {
+  display: none;
+}
+
+.tab .recording svg {
+  fill: var(--recording);
+  stroke: none;
+}
+
+/* Narrow tabs only show a close button on the active one. */
+#tabs.narrow .tab:not(.active) .close,
+#tabs.tiny .tab:not(.active) .title {
+  display: none;
+}
+
+#new-tab {
+  width: 28px;
+  height: 28px;
+  margin-left: 4px;
+}
+
+#new-tab svg {
+  width: 13px;
+  height: 13px;
+}
+
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  position: relative;
+}
+
+.icon img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.icon img:not([hidden]) + svg,
+.tab.loading .icon > * {
+  display: none;
+}
+
+.icon svg {
+  opacity: 0.6;
+}
+
+.tab.loading .icon::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border: 2px solid var(--accent);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ---- Address bar ---- */
+
+#reload .cancel,
+#reload.loading .refresh {
+  display: none;
+}
+
+#reload.loading .cancel {
+  display: block;
+}
+
+#field {
+  anchor-name: --field;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  margin-left: 6px;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  background: var(--field);
+}
+
+#field:hover {
+  background: var(--field-hover);
+}
+
+#field:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+  background: var(--field);
+}
+
+#insecure {
+  flex: none;
+  padding-left: 14px;
+  font-size: 12px;
+  color: var(--warning);
+}
+
+#address {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 14px;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  outline: none;
+  user-select: text;
+}
+
+#insecure:not([hidden]) + #address {
+  padding-left: 8px;
+}
+
+#star {
+  margin-left: 4px;
+}
+
+#star.on {
+  color: var(--accent);
+}
+
+#star.on path {
+  fill: currentColor;
+}
+
+#shield {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  width: auto;
+  min-width: 32px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+#shield.on {
+  color: var(--accent);
+}
+
+#shield:not(.on) .check,
+#shield:not(.off) .slash,
+#blocked:empty {
+  display: none;
+}
+
+#update {
+  width: auto;
+  margin-left: 4px;
+  padding: 0 12px;
+  background: var(--accent);
+  color: Canvas;
+}
+
+#progress {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 2px;
+  width: 100%;
+  transform-origin: left;
+  transform: scaleX(0);
+  background: var(--accent);
+  pointer-events: none;
+}
+
+:root:-moz-locale-dir(rtl) #progress {
+  transform-origin: right;
+}
+
+/* Moves the finished drawing, so the graphics card does the work and not the processor. */
+#progress.loading {
+  animation: load 8s cubic-bezier(0.1, 0.7, 0.2, 1) forwards;
+}
+
+@keyframes load {
+  to {
+    transform: scaleX(0.9);
+  }
+}
+
+/* ---- Bookmarks bar ---- */
+
+#items {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 2px;
+  overflow: hidden;
+}
+
+.bookmark {
+  flex: none;
+  max-width: 180px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+.bookmark:hover {
+  background: var(--hover);
+}
+
+.bookmark input {
+  appearance: none;
+  width: 130px;
+  height: 20px;
+  margin: 0;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+  outline: none;
+  user-select: text;
+}
+
+#more {
+  height: 26px;
+  width: 28px;
+}
+
+.dragging {
+  opacity: 0.7;
+}
+
+/* ---- What websites ask for ---- */
+
+#requests {
+  flex: none;
+}
+
+.request {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 8px 4px 16px;
+  box-sizing: border-box;
+  border-bottom: 1px solid var(--border);
+}
+
+.request .text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.request select {
+  max-width: 45%;
+  height: 28px;
+  font: inherit;
+}
+
+.request button:not(.close) {
+  width: auto;
+  height: 28px;
+  padding: 0 14px;
+  font: inherit;
+  background: var(--press);
+}
+
+.request button.default {
+  color: var(--bg);
+  background: var(--accent);
+}
+
+/* ---- Downloads ---- */
+
+#downloads {
+  position: relative;
+}
+
+#downloads-progress {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 3px;
+}
+
+progress {
+  appearance: none;
+  display: block;
+  width: auto;
+  height: 3px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--press);
+}
+
+progress::-moz-progress-bar {
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+#downloads:not(.busy) progress {
+  display: none;
+}
+
+#downloads.unseen {
+  color: var(--accent);
+}
+
+#suggestions {
+  position-anchor: --field;
+  inset: calc(anchor(bottom) + 4px) auto auto anchor(left);
+  width: anchor-size(width);
+  margin: 0;
+  padding: 6px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+  list-style: none;
+}
+
+#suggestions li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+#suggestions li:hover,
+#suggestions li[aria-selected="true"] {
+  background: var(--hover);
+}
+
+#suggestions svg {
+  flex: none;
+  opacity: 0.6;
+}
+
+#suggestions li:not(.bookmark) .star,
+#suggestions .bookmark .clock {
+  display: none;
+}
+
+#suggestions .title {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#suggestions .address {
+  flex: 1 1.5 0;
+  min-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--accent);
+}
+
+#download-panel {
+  inset: 78px 8px auto auto;
+  width: 360px;
+  max-height: calc(100% - 100px);
+  margin: 0;
+  padding: 6px;
+  box-sizing: border-box;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  color: inherit;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+}
+
+#download-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#download-list:not(:empty) + #no-downloads {
+  display: none;
+}
+
+#no-downloads {
+  margin: 0;
+  padding: 10px;
+}
+
+#open-download-folder {
+  width: 100%;
+  font: inherit;
+}
+
+.download {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.download .open {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  padding: 8px 10px;
+  gap: 3px;
+  display: grid;
+  place-items: initial;
+  text-align: start;
+  font: inherit;
+}
+
+.download :is(.title, .state) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.download .state {
+  font-size: 12px;
+  opacity: 0.75;
+}
+
+.download:not(.busy) progress,
+.download:not(.done) .folder,
+.download:not(.failed) .again {
+  display: none;
+}
+
+/* ---- Pages ---- */
+
+#pages {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: light-dark(#ffffff, #1b1b1b);
+}
+
+/*
+ * All pages have the same place and size, and only the active tab's is drawn. The others
+ * aren't quite "hidden", because the engine wouldn't let a page draw itself before it shows.
+ */
+#pages > browser {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  -moz-subtree-hidden-only-visually: 1;
+}
+
+#pages > browser.showing {
+  -moz-subtree-hidden-only-visually: 0;
+}
+
+/* In place of a page that crashed, or that TyTon didn't open. */
+#pages > :is(#crashed, #stopped) {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-content: center;
+  padding: 16px;
+  text-align: center;
+  background: var(--bg);
+}
+
+#stopped p {
+  max-width: 520px;
+  margin: 0 0 16px;
+  overflow-wrap: anywhere;
+}
+
+#stopped p:has(button) {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* ---- Questions from a page ---- */
+
+.dialog-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  justify-items: center;
+  align-items: start;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(460px, 100%);
+  max-height: 100%;
+  padding: 20px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+}
+
+.dialog :is(h2, p) {
+  margin: 0;
+  font-size: inherit;
+  overflow-wrap: anywhere;
+}
+
+.dialog .text {
+  overflow: auto;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.dialog .insecure {
+  color: var(--warning);
+}
+
+.dialog .field {
+  display: grid;
+  gap: 4px;
+}
+
+.dialog .field input {
+  appearance: none;
+  height: 32px;
+  margin: 0;
+  padding: 0 10px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--field);
+  color: inherit;
+  font: inherit;
+}
+
+.dialog .field input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.dialog .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.dialog .check input {
+  margin: 0;
+}
+
+.dialog .buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+:is(.dialog, #stopped) button {
+  width: auto;
+  min-width: 80px;
+  padding: 0 16px;
+  font: inherit;
+  background: var(--press);
+}
+
+:is(.dialog, #stopped) button.default {
+  color: var(--bg);
+  background: var(--accent);
+}
+
+:is(.dialog, #stopped) button:hover:not(:disabled) {
+  background: var(--press);
+  opacity: 0.88;
+}
+
+:is(.dialog, #stopped) button.default:hover:not(:disabled) {
+  background: var(--accent);
+}
+
+/* The engine's own dialogs over a page. They become visible once they have their size. */
+.dialogStack {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.dialogStack:not(.showing),
+.dialogStack.temporarilyHidden,
+.dialogOverlay {
+  visibility: hidden;
+}
+
+.dialogOverlay {
+  align-items: center;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.dialogOverlay[topmost] {
+  z-index: 1;
+}
+
+.dialogBox {
+  margin: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+}
+
+.dialogBox[sizeto="available"] {
+  flex: 1;
+  align-self: stretch;
+}
+
+.dialogBox[resizable="true"] {
+  min-height: 20em;
+  resize: both;
+}
+
+.dialogFrame {
+  flex: 1;
+  width: 34em;
+  margin: 0;
+}
+
+/* A tab with a question that nobody has seen yet. */
+.tab.asking:not(.active) .title {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+#status {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  max-width: 50%;
+  padding: 3px 8px;
+  box-sizing: border-box;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  border-top: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
+  border-start-end-radius: 6px;
+  background: var(--bg);
+  pointer-events: none;
+}
+
+#find {
+  flex: none;
+
+  & > findbar:not(.active) {
+    display: none;
+  }
+}
+
+#notice {
+  position: fixed;
+  inset: 40px auto auto 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 10px 20px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 15px;
+  color: #ffffff;
+  background: rgba(20, 20, 20, 0.9);
+  pointer-events: none;
+}
+
+/* ---- Fullscreen and pop-ups ---- */
+
+/* A page or a video has the whole screen. */
+:root[inDOMFullscreen] :is(#toolbox, #requests, #find, #status) {
+  display: none;
+}
+
+/* F11: the toolbar gives its place to the page and comes back at the top edge. */
+:root[sizemode="fullscreen"]:not([inDOMFullscreen]) #toolbox {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 1;
+  background: var(--bg);
+  transform: translateY(calc(-100% + 1px));
+}
+
+:root[sizemode="fullscreen"]:not([inDOMFullscreen]) #toolbox:is(:hover, :focus-within) {
+  transform: none;
+}
+
+/* A pop-up only shows where it comes from. A small one says it in its title. */
+:root.popup :is(#strip, #bookmarks, #home, #star, #new-tab),
+:root.small #toolbox {
+  display: none;
+}
+
+/* Right-click menus are Windows' own; these two rows of theirs need our colours. */
+#menu {
+  --panel-background: var(--bg);
+}
+
+#form-hint-text {
+  max-width: 300px;
+  padding: 4px;
+}

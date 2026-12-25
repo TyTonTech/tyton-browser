@@ -1,0 +1,72 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+#include "nsISupports.idl"
+
+webidl Document;
+webidl Element;
+
+/** What a page needs from the start. */
+[scriptable, builtinclass, uuid(5c5b9f64-3f0e-4c0a-9a53-6f1f0d7f1c01)]
+interface nsITytonPageRules : nsISupports {
+  /** The page's own style sheet. */
+  readonly attribute AUTF8String css;
+  /** Code that has to run before the page's own. */
+  readonly attribute AUTF8String script;
+  /** Hide rules that CSS can't express, in JSON, for ShieldRules.sys.mjs. */
+  readonly attribute Array<AUTF8String> actions;
+  /** Whether the style sheet for all pages belongs here. */
+  readonly attribute boolean everywhere;
+  /** Whether to look out for classes and ids with a hide rule. */
+  readonly attribute boolean names;
+};
+
+/** Hears of classes and ids that have a hide rule and turned up on a page. */
+[scriptable, function, uuid(5c5b9f64-3f0e-4c0a-9a53-6f1f0d7f1c02)]
+interface nsITytonNamesFound : nsISupports {
+  void found(in Document page, in Array<AString> classes, in Array<AString> ids);
+};
+
+/** TyTon's ad and tracker blocker. */
+[scriptable, builtinclass, uuid(5c5b9f64-3f0e-4c0a-9a53-6f1f0d7f1c03)]
+interface nsITytonShield : nsISupports {
+  // ---- In the main process ----
+
+  /**
+   * Opens the lists in a folder, in the background, and uses them from then on. Compiles
+   * them first if they are newer than the last time. Resolves to whether there are any.
+   */
+  [implicit_jscontext] Promise open(in AString folder);
+
+  /** What the page at an address needs. */
+  nsITytonPageRules page(in AUTF8String url);
+
+  /** The style sheet for classes and ids that turned up on a page. */
+  AUTF8String hide(in Array<AUTF8String> classes, in Array<AUTF8String> ids, in AUTF8String url);
+
+  /** The style sheet for all pages, and the table of names, for `prepare`. */
+  readonly attribute AUTF8String everywhere;
+  readonly attribute Array<uint16_t> names;
+
+  /**
+   * How many requests of the page in a tab were blocked, by the tab's browsing context.
+   * Observers of "tyton-blocked" hear of it when there are more.
+   */
+  unsigned long blocked(in unsigned long long tab);
+
+  // ---- In the processes of websites ----
+
+  /** Takes what all pages have in common. */
+  void prepare(in AUTF8String everywhere, in Array<uint16_t> names, in nsITytonNamesFound callback);
+
+  /** Puts a page's rules in place. Belongs at the page's very beginning. */
+  void start(in Document page, in AUTF8String css, in AUTF8String script,
+             in boolean everywhere, in boolean names);
+
+  /** Adds a style sheet to a page, stronger than the page's own. */
+  void addStyle(in Document page, in AUTF8String css);
+
+  /** Hides an element, or shows it again. The page can't tell why. */
+  void setHidden(in Element element, in boolean hidden);
+};

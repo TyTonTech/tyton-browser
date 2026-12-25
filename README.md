@@ -1,22 +1,20 @@
 # TyTon Browser
 
-A lightweight personal web browser for Windows, written in Rust. Pages are drawn by
-Microsoft's WebView2 engine (the same engine as Edge, already installed on Windows 10/11),
-driven through the [`wry`](https://github.com/tauri-apps/wry) and
-[`tao`](https://github.com/tauri-apps/tao) crates.
+A lightweight personal web browser for Windows. Since version 0.5.0 it is built on Gecko, the
+open-source engine that Mozilla makes for Firefox, slimmed down and with a window, an ad blocker
+and an updater of its own. Versions up to 0.4 used Microsoft's WebView2.
+
+TyTon Browser is a separate project. It isn't made, supported or endorsed by Mozilla.
 
 ## Get it
 
 **[Download the installer](https://github.com/TyTonTech/tyton-browser/releases/latest/download/TyTon-Browser-Setup.exe)**
-and open it. It needs no administrator rights, and from then on the browser updates itself.
+and open it. It needs 64-bit Windows and no administrator rights, and from then on the browser
+updates itself.
 
-Installing it again repairs the program and keeps your logins and bookmarks. So does uninstalling
-it, from Windows' list of installed apps: to remove your data as well, delete
-`%LOCALAPPDATA%\PersonalBrowser` afterwards.
-
-Without the installer: download `tyton-browser.exe` from the
-[latest release](https://github.com/TyTonTech/tyton-browser/releases/latest), put it in a folder of
-its own and open it.
+Installing it again repairs the program and keeps your logins and bookmarks. Uninstalling it,
+from Windows' list of installed apps, keeps them as well. To remove your data too, delete
+`%APPDATA%\TyTon` and `%LOCALAPPDATA%\TyTon` afterwards.
 
 > [!NOTE]
 > **This app is not signed, so Windows will show a SmartScreen pop-up.** The first time you open
@@ -26,189 +24,119 @@ its own and open it.
 > may also warn you about the download. If you would rather not, you can read the code and build
 > it yourself.
 
-## Benchmarks
+### Coming from version 0.4
 
-Lower is better, except for video. Medians of 3 rounds, measured on 23 December 2026 with version
-0.4.1, before SmartScreen was turned on.
+The browser updates itself to the new one. Your bookmarks come along. Logins can't be moved
+between the two engines, so you have to **sign in to your websites again**. The data of the old
+version stays in `%LOCALAPPDATA%\PersonalBrowser` until you delete it.
 
-| Used resources | TyTon Browser | Competitors |
-| --- | ---: | ---: |
-| Memory, 5 websites open | 1,001 MB | 1,918 MB |
-| Memory, empty page | 103 MB | 157 MB |
-| Processor time, 5 websites, first 30 s | 13.3 s | 28.9 s |
+## What it does
 
-| Full load, empty cache | TyTon Browser | Competitors |
-| --- | ---: | ---: |
-| weather.com | 0.42 s | 2.37 s |
-| theverge.com | 1.46 s | 5.29 s |
-| cnn.com | 1.51 s | 1.54 s |
-| wikipedia.org | 0.33 s | 0.33 s |
-| youtube.com | 1.79 s | 1.54 s |
+- **Tabs** that you can drag, reopen and move through with the keyboard. A tab that is out of
+  sight gives memory back after a few seconds, and one that wasn't used for an hour goes to sleep
+  and gives back all of it, unless it still plays, records or holds something you typed.
+- **Built-in ad and tracker blocker**, inside the engine (below).
+- **Video**: YouTube, Twitch, 4K, HDR and HEVC where the graphics card supports them,
+  protected video (Widevine), and a small window that stays in front while you do something else.
+- **Bookmarks bar**, and an address bar that suggests pages you visited. What you type there
+  isn't sent anywhere until you press Enter.
+- **Passwords**: it offers to save them, keeps them encrypted and fills them in.
+- **Downloads** list, printing, PDF files with search, spell checking, find on page, page zoom,
+  picture and page saving, developer tools.
+- **Permissions**: camera, microphone, screen, location and notifications are asked for in the
+  window. A right-click on the shield button shows and changes what a website may do.
+- **Warnings** before websites that spread malware or steal logins, from public lists that are
+  kept on your PC. The pages you visit aren't sent to anyone for this check.
+- **After a crash or an update** the open tabs come back.
+- **No telemetry.** Usage reports to Mozilla or to us aren't sent.
 
-| Latency | TyTon Browser | Competitors |
-| --- | ---: | ---: |
-| First answer from the website, middle of the 5 sites | 133 ms | 104 ms |
-| Key press to drawn frame, inside the page | 0.6 ms | 0.7 ms |
-
-| Video, YouTube at 4K 60 | TyTon Browser | Competitors |
-| --- | ---: | ---: |
-| Resolution | 3840x2160 | 3840x2160 |
-| Frames per second | 60 | 60 |
-| Dropped frames | 0 | 0 |
-
-How to read these numbers:
-
-- "Competitors" is one popular browser built on Chromium, with default settings and no
-  extensions. Others may do better or worse.
-- One PC (Core Ultra 7 270K Plus, 32 GB, Radeon RX 7900 XT, Windows 11), with other programs
-  running. Websites change all the time, so expect other numbers.
-- On theverge.com, one of the competitor's 3 loads wasn't finished after 40 seconds.
+| Shortcut | |
+| --- | --- |
+| Ctrl+T, Ctrl+W, Ctrl+Shift+T | New tab, close it, open it again |
+| Ctrl+N | New window |
+| Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+1 to Ctrl+8, Ctrl+9 | Next and previous tab, tab by position, last tab |
+| Ctrl+L, Alt+D or F6 | Address bar |
+| Alt+Left, Alt+Right, Alt+Home | Back, forward, home |
+| F5, Ctrl+F5 | Reload, reload without what is stored |
+| Ctrl+D, Ctrl+Shift+B | Bookmark the page, show or hide the bookmarks bar |
+| Ctrl+F, Ctrl+P, Ctrl+S, Ctrl+J | Find, print, save, downloads |
+| Ctrl+Shift+] | Video in a small window |
+| Ctrl with +, - or 0 | Zoom |
+| F11, F12 | Whole screen, developer tools |
 
 ## Know before you use it
 
 - It is a personal project. Nobody has audited its security, and bigger browsers have teams for
   that. If security matters most to you, use one of those.
-- Pages run in Microsoft's WebView2 engine, which Windows keeps up to date with security fixes.
+- Security fixes for the engine come from Mozilla and reach you with a new version of TyTon, so
+  later than they reach Firefox.
 - The program isn't signed. Updates come from this repository and are checked against GitHub's
   checksum, so they are as safe as the GitHub account that publishes them.
-- It has no extensions, password manager, sync between devices or private windows.
-
-## Build it
-
-```
-cargo run --release
-```
-
-The first build takes a few minutes; later ones are quick. The finished program is
-`target\release\tyton-browser.exe`. Give it an address or search to open that first:
-`tyton-browser.exe youtube.com`.
-
-## What works
-
-- Tabs: open, close, switch, and drag to reorder. Links that ask for a new window open a tab
-  beside their page; middle-click, Ctrl+click or right-click > Open link in new tab opens a
-  link in the background. A new tab is empty and loads nothing. Closing the last tab closes
-  the browser. Tabs in the background are told to use less memory.
-- Bookmarks: the star button adds the page to the bookmarks bar (or removes it). Middle-click
-  a bookmark to open it in a new tab, drag it to reorder, right-click it to rename or delete.
-- Address bar: type an address (`youtube.com`) or a search (searches go to Google).
-- Back, forward, reload/stop and home buttons.
-- Fullscreen video: the window goes fullscreen with the video; Esc leaves.
-- Logins and cookies are kept between restarts, in `%LOCALAPPDATA%\PersonalBrowser\Profile`.
-  It's the same set whichever program opens the browser (see Opened by another app).
-- Pop-up windows that sites open for sign-in or pop-out chat. Pop-ups that open without a
-  click are refused.
-- Tab shortcuts: Ctrl+T new, Ctrl+W close, Ctrl+Shift+T reopen, Ctrl+Tab / Ctrl+Shift+Tab next
-  and previous, Ctrl+1 to Ctrl+8 by position, Ctrl+9 last.
-- Bookmark shortcuts: Ctrl+D bookmark the page, Ctrl+Shift+B show or hide the bar.
-- Other shortcuts: Ctrl+L / Alt+D / F6 address bar, Alt+Left / Alt+Right back and forward,
-  F5 reload, Ctrl + / Ctrl - zoom, Ctrl+F find, F12 developer tools.
-- Built-in ad and tracker blocker (below).
-
-- Updates itself (below).
-- Microsoft's SmartScreen warns about dangerous websites and downloads. To do that, it sends
-  Microsoft information about the pages you visit and the files you download.
-
-Bookmarks are kept in `%LOCALAPPDATA%\PersonalBrowser\bookmarks.json`.
-
-Coming next: history, downloads list and sleeping tabs.
-
-The data folder has the browser's first name, Personal Browser, so that renaming the browser
-didn't lose anyone's logins.
+- Netflix and other services may refuse a browser that they don't know.
+- Its warnings come from public lists. It doesn't use Google Safe Browsing or Microsoft's
+  SmartScreen for websites.
+- It has no extensions, no sync between devices and no private windows, and no pages yet for the
+  history and the saved passwords.
 
 ## Updates
 
-The browser looks at this repository's newest release shortly after it starts, and every 3 hours
-while it is open. A newer version is downloaded, checked against the SHA-256 checksum GitHub
-lists for it, and put in the program's place. An "Update available" button then appears in the
-toolbar: it restarts the browser with the same tabs. Without a click, the new version runs the
-next time the browser is opened. Logins, bookmarks and settings are in another folder and aren't touched.
-
-To publish an update, raise `version` in `Cargo.toml`, run `cargo build` so that `Cargo.lock`
-follows, and push to `main`. GitHub then runs the tests, builds the program and publishes it as
-a release (`.github/workflows/release.yml`). Pushes that leave the version alone are only tested.
-
-A copy in Cargo's `target` folder doesn't update itself, so it can't replace your own build.
-
-## Opened by another app
-
-Windows gives apps from the Store, and others installed as a package such as the Claude desktop
-app, a private copy of `%LOCALAPPDATA%`. Programs they start save their files there as well. A
-browser window opened that way would have its own logins and bookmarks, which are missing the
-next time the browser is opened from the Start menu or the taskbar. So when the browser notices
-this, it has Explorer open it instead and quits. The new window has `--reopened` on its command
-line.
+The browser looks at this repository's newest release while it runs. A newer version is
+downloaded, checked against the SHA-256 checksum that GitHub lists for it, and put beside the
+running one. A button in the toolbar then offers to restart with the same tabs. Without a click,
+the new version runs the next time the browser is opened.
 
 ## Ad blocker
 
-Uses Brave's open-source blocking engine (the [`adblock`](https://crates.io/crates/adblock)
-crate) with the lists uBlock Origin turns on by default: uBlock filters, privacy, quick fixes,
-unbreak and badware, plus EasyList and EasyPrivacy.
+It uses the lists that uBlock Origin turns on by default (uBlock filters, privacy, quick fixes,
+unbreak and badware, EasyList, EasyPrivacy and Peter Lowe's list) and keeps them fresh by itself.
 
-- Ad and tracker requests are refused before they load. Some, such as Google's ad scripts,
-  get a harmless stand-in instead so the page doesn't break.
-- Site rules hide leftover ad boxes, and uBlock Origin's site scripts (the ones that remove
-  YouTube's video ads, for example) run before the page's own scripts.
-- The shield button right of the address bar shows how much was blocked on the page. Click it
-  to turn blocking off for that site, and again to turn it back on.
+- Ad and tracker requests are refused before they load. Some get a harmless stand-in instead, so
+  that the page doesn't break.
+- Leftover ad boxes are hidden, and uBlock Origin's site scripts (the ones that remove YouTube's
+  video ads, for example) run before the page's own scripts.
+- The shield button right of the address bar shows how much was blocked on the page. Click it to
+  turn blocking off for that site, and again to turn it back on.
 
-Files, all in `%LOCALAPPDATA%\PersonalBrowser`:
-
-- `Filters\` holds the downloaded lists (refreshed every 4 days, in the background) and
-  `engine.dat`, the compiled lists, so startup takes milliseconds. Deleting the folder makes
-  the browser fetch everything again.
-- `adblock-allowlist.txt` lists the sites where blocking is turned off, one per line.
-
-Not done yet: generic "hide this kind of box everywhere" rules (only site rules are applied),
-procedural hiding rules (`:has-text()` and similar), and filtering inside pop-up windows.
 Twitch puts its ads inside the video stream itself, so blocking requests can't remove them.
 
-### uBlock Origin's scripts
+## What is where
 
-`src/ubo-resources.json` bundles uBlock Origin's scriptlets and stand-in files, which the
-lists refer to by name. They are licensed under the GPLv3, like uBlock Origin. To update them:
+- `tyton/` is the browser on top of the engine: `window/` (the window and its helpers in pages),
+  `shield/` (the ad blocker, in Rust), `config/` (how the engine is built, and what is left out
+  of it), `branding/` and `installer/` (which files belong to the finished program).
+- `patches/engine.patch` holds TyTon's changes to the engine's own files.
+- `launcher/` is `tyton-browser.exe`, in Rust. It starts the newest version and brings updates in.
+- `installer/` makes the installer, with [Inno Setup](https://jrsoftware.org/isinfo.php).
+- `tests/` drives the finished browser with a real mouse and keyboard.
+- `tools/` builds, checks and measures.
 
-```
-git clone --depth 1 https://github.com/gorhill/uBlock.git ubo
-python -I tools/build_ubo_resources.py ubo src/ubo-resources.json
-```
+## Build it
 
-The script only reads uBlock Origin's source files; it runs none of them.
+The engine's source isn't in this repository. TyTon 0.5.0 is made from Firefox 162.0.2, tag
+[`FIREFOX_162_0_2_RELEASE`](https://github.com/mozilla-firefox/firefox/tree/FIREFOX_162_0_2_RELEASE).
 
-## Testing
+1. Get what [Mozilla's guide for Windows](https://firefox-source-docs.mozilla.org/setup/windows_build.html)
+   asks for, and that source.
+2. Apply `patches/engine.patch` to it with `git apply`, and copy `tyton/` into it, beside `browser/`.
+3. Build it with `MOZCONFIG` set to one of the `tyton/config/mozconfig-windows-*` files
+   (`./mach build`, then `./mach package`). `tools/build-tyton.ps1` does that with the folders of
+   the PC that makes the releases.
+4. `tools/make-release.ps1` makes the three files of a release out of the result.
 
-- `cargo test` runs the address bar, tab order, bookmark, ad blocker and update tests.
-- `powershell -ExecutionPolicy Bypass -File tools\check-adblock.ps1` checks the ad blocker
-  in the real browser on a YouTube video, with blocking on, turned off for the site, and back
-  on. It uses a throwaway data folder and never touches the real profile.
-- `powershell -ExecutionPolicy Bypass -File tools\check-tabs.ps1` checks tabs, bookmarks and
-  that logins survive a restart, in the real browser on local test pages. It also uses a
-  throwaway data folder.
-- `tools\measure.ps1` compares memory, CPU and GPU use with a competitor's while both play a video.
-- `tools\benchmark.ps1` and `tools\benchmark-pages.ps1` make the numbers under Benchmarks.
-- Setting `TYTON_BROWSER_DATA` to a folder makes the browser keep all its data there
-  instead of `%LOCALAPPDATA%\PersonalBrowser`.
+A release is also tuned with a recording of the browser at work: `tools/record-profile.py`. Some
+scripts contain the folders of the computers they were written for.
 
-## Code
-
-- `src/main.rs` starts the browser.
-- `src/browser.rs` builds the window, the toolbar and the tabs' pages, and handles their events,
-  including routing the page's requests through the ad blocker.
-- `src/package.rs` notices when another app's private copy would be used, and has Explorer open
-  the browser instead.
-- `src/updates.rs` finds, checks and installs new versions (`cargo test`).
-- `src/adblock.rs` loads, updates and applies the filter lists (`cargo test`).
-- `src/tabs.rs` keeps the order of the tabs and decides which one shows next (`cargo test`).
-- `src/bookmarks.rs` keeps the bookmarks and their file (`cargo test`).
-- `src/toolbar.html` is the toolbar's look and behaviour.
-- `src/address.rs` decides whether address bar text is an address or a search (`cargo test`).
-- `assets/icon.ico` is the icon (the TyTon bot), and `build.rs` puts it into the .exe. To change
-  it, run `python -I tools/build_icon.py picture.png assets/icon.ico` with a square 1024 px
-  picture; the crop positions are at the top of that script.
-- `installer/tyton-browser.iss` makes the installer, with [Inno Setup](https://jrsoftware.org/isinfo.php).
-- `tools/` holds the test and measuring scripts, and the scripts that bundle uBlock Origin's
-  scriptlets and make the icon.
+`cargo test` in `launcher/` tests the starter, `tools/test-shield.sh` the ad blocker, and
+`tests/run.sh` the window.
 
 ## License
 
-[GPL-3.0](LICENSE), because uBlock Origin's scripts are built into the program.
+TyTon Browser as a whole is under the [GPL-3.0](LICENSE), because uBlock Origin's scripts
+(`tyton/shield/stand-ins.json`, made by `tools/build_ubo_resources.py`) are part of it.
+
+The engine is made by Mozilla and its contributors and is under the
+[Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). So are TyTon's changes to it
+(`patches/engine.patch`) and the files in `tyton/` that say so. Other parts of the engine have
+licenses of their own, which `about:license` in the browser lists.
+
+Firefox and Mozilla are trademarks of the Mozilla Foundation.

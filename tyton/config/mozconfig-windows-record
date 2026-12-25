@@ -1,0 +1,7 @@
+# Counts how often each part of the code runs, for tools/record-profile.py. Not for users: slow, and it writes files.
+TYTON_OBJDIR=${TYTON_RELEASE_OBJDIR:-@TOPSRCDIR@/obj-tyton-release}
+. "$topsrcdir/tyton/config/mozconfig-windows"
+
+ac_add_options --enable-release
+ac_add_options --disable-launcher-process
+ac_add_options --enable-profile-generate=cross

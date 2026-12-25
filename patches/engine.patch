@@ -1,0 +1,2278 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index d72eb5e5d0..2cef57eb48 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -3112,6 +3112,7 @@ dependencies = [
+  "static_prefs",
+  "storage",
+  "trust-anchors",
++ "tyton_shield",
+  "unic-langid",
+  "unic-langid-ffi",
+  "unicode-bidi",
+@@ -8603,6 +8604,19 @@ dependencies = [
+  "serde_json",
+ ]
+ 
++[[package]]
++name = "tyton_shield"
++version = "0.1.0"
++dependencies = [
++ "base64 0.22.1",
++ "etp_engine",
++ "memmap2",
++ "nsstring",
++ "serde",
++ "serde_json",
++ "thin-vec",
++]
++
+ [[package]]
+ name = "uluru"
+ version = "3.0.0"
+diff --git a/accessible/windows/uia/moz.build b/accessible/windows/uia/moz.build
+index d7d0159342..3d7e13189e 100644
+--- a/accessible/windows/uia/moz.build
++++ b/accessible/windows/uia/moz.build
+@@ -25,6 +25,9 @@ include("/ipc/chromium/chromium-config.mozbuild")
+ 
+ FINAL_LIBRARY = "xul"
+ 
++# For VariantCompare. Firefox has it from browser/components/shell.
++OS_LIBS += ["propsys"]
++
+ SOURCE_HEADERS += [
+     "UiaGrid.h",
+     "UiaGridItem.h",
+diff --git a/browser/app/nsBrowserApp.cpp b/browser/app/nsBrowserApp.cpp
+index 1fbef26996..633a7a9c64 100644
+--- a/browser/app/nsBrowserApp.cpp
++++ b/browser/app/nsBrowserApp.cpp
+@@ -102,7 +102,12 @@ __attribute__((constructor)) static void SSE2Check() {
+ 
+ using namespace mozilla;
+ 
+-#define kDesktopFolder "browser"
++#ifndef kDesktopFolder
++#  define kDesktopFolder "browser"
++#endif
++#ifndef kAppName
++#  define kAppName "Firefox"
++#endif
+ 
+ // Only `Output` below cares about this, and only on Windows, where it decides
+ // whether to pop up a message box.
+@@ -144,7 +149,7 @@ static MOZ_FORMAT_PRINTF(1, 2) void Output(const char* fmt, ...) {
+       decltype(MessageBoxW)* messageBoxW =
+           (decltype(MessageBoxW)*)GetProcAddress(user32, "MessageBoxW");
+       if (messageBoxW) {
+-        messageBoxW(nullptr, wide_msg, L"Firefox",
++        messageBoxW(nullptr, wide_msg, L"" kAppName,
+                     MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+       } else {
+         showMessageBox = false;
+diff --git a/build/moz.configure/toolchain.configure b/build/moz.configure/toolchain.configure
+index 49f1243746..3ae1a37906 100644
+--- a/build/moz.configure/toolchain.configure
++++ b/build/moz.configure/toolchain.configure
+@@ -2921,7 +2921,7 @@ include("windows.configure", when=is_windows)
+ 
+ @depends(build_project, target, "--enable-compile-environment")
+ def check_for_llvm_dlltool(build_project, target, compile_environment):
+-    if build_project != "browser":
++    if build_project not in ("browser", "tyton"):
+         return
+ 
+     if target.os != "WINNT":
+diff --git a/dom/base/nsImageLoadingContent.cpp b/dom/base/nsImageLoadingContent.cpp
+index 358b63d35f..00308df9df 100644
+--- a/dom/base/nsImageLoadingContent.cpp
++++ b/dom/base/nsImageLoadingContent.cpp
+@@ -44,6 +44,7 @@
+ #include "mozilla/intl/LocaleService.h"
+ #include "mozilla/net/ChannelClassifierUtils.h"
+ #include "mozilla/widget/TextRecognition.h"
++#include "mozilla/tyton/Shield.h"
+ #include "nsContentPolicyUtils.h"
+ #include "nsContentUtils.h"
+ #include "nsError.h"
+@@ -304,6 +305,7 @@ void nsImageLoadingContent::Notify(imgIRequest* aRequest, int32_t aType,
+               errorCode)) {
+         Document* doc = GetOurOwnerDoc();
+         doc->AddBlockedNodeByClassifier(AsContent());
++        tyton::Shield::HideBlocked(*AsContent());
+       }
+     }
+     return OnLoadComplete(aRequest, reqStatus);
+diff --git a/dom/base/nsObjectLoadingContent.cpp b/dom/base/nsObjectLoadingContent.cpp
+index 66a1bb6354..b6d0c351f1 100644
+--- a/dom/base/nsObjectLoadingContent.cpp
++++ b/dom/base/nsObjectLoadingContent.cpp
+@@ -66,6 +66,7 @@
+ #include "mozilla/net/ChannelClassifierUtils.h"
+ #include "mozilla/net/DocumentChannel.h"
+ #include "mozilla/widget/IMEData.h"
++#include "mozilla/tyton/Shield.h"
+ #include "nsChannelClassifier.h"
+ #include "nsFocusManager.h"
+ #include "nsFrameLoader.h"
+@@ -352,6 +353,7 @@ nsObjectLoadingContent::OnStopRequest(nsIRequest* aRequest,
+         do_QueryInterface(static_cast<nsIObjectLoadingContent*>(this));
+     if (thisNode && thisNode->IsInComposedDoc()) {
+       thisNode->GetComposedDoc()->AddBlockedNodeByClassifier(thisNode);
++      tyton::Shield::HideBlocked(*thisNode);
+     }
+   }
+ 
+diff --git a/dom/ipc/ContentParent.cpp b/dom/ipc/ContentParent.cpp
+index 0ca8f0330e..eb852e99be 100644
+--- a/dom/ipc/ContentParent.cpp
++++ b/dom/ipc/ContentParent.cpp
+@@ -62,7 +62,6 @@
+ #include "mozilla/ProcessHangMonitorIPC.h"
+ #include "mozilla/ProfilerLabels.h"
+ #include "mozilla/ProfilerMarkers.h"
+-#include "mozilla/RDDProcessManager.h"
+ #include "mozilla/RecursiveMutex.h"
+ #include "mozilla/RemoteLazyInputStreamParent.h"
+ #include "mozilla/Result.h"
+@@ -1066,14 +1065,37 @@ RefPtr<ContentParent::LaunchPromise> ContentParent::WaitForLaunchAsync(
+       .EnumGet(glean::dom_contentprocess::LaunchIsSyncLabel::eFalse)
+       .Add();
+ 
++  // TyTon: the new process is told what the graphics card can do and which fonts
++  // there are. While TyTon starts, both are still being found out, and
++  // `LaunchSubprocessResolve` would keep the main thread, and with it the
++  // window, until they are known. So wait for them here.
++  using ReadyPromise = GenericNonExclusivePromise;
++  RefPtr<ReadyPromise> ready = mSubprocess->WhenProcessHandleReady()->Then(
++      GetCurrentSerialEventTarget(), __func__,
++      [](const ProcessHandlePromise::ResolveOrRejectValue& aValue)
++          -> RefPtr<ReadyPromise> {
++        if (aValue.IsReject()) {
++          return ReadyPromise::CreateAndReject(NS_ERROR_FAILURE, __func__);
++        }
++        GPUProcessManager* gpm = GPUProcessManager::Get();
++        if (!gpm) {
++          return ReadyPromise::CreateAndResolve(true, __func__);
++        }
++        return gpm->WhenGPUReady()->Then(
++            GetCurrentSerialEventTarget(), __func__,
++            [](const ReadyPromise::ResolveOrRejectValue&) {
++              return gfxPlatformFontList::WhenReady();
++            });
++      });
++
+   // We have located a process that hasn't finished initializing, then attempt
+   // to finish initializing. Both `LaunchSubprocessResolve` and
+   // `LaunchSubprocessReject` are safe to call multiple times if we race with
+   // other `WaitForLaunchAsync` callbacks.
+-  return mSubprocess->WhenProcessHandleReady()->Then(
++  return ready->Then(
+       GetCurrentSerialEventTarget(), __func__,
+       [self = std::move(self), aPriority](
+-          const ProcessHandlePromise::ResolveOrRejectValue& aValue) mutable {
++          const ReadyPromise::ResolveOrRejectValue& aValue) mutable {
+         if (aValue.IsResolve() &&
+             self->LaunchSubprocessResolve(/* aIsSync = */ false, aPriority)) {
+           MOZ_LOG(ContentParent::GetLog(), LogLevel::Debug,
+@@ -2987,11 +3009,8 @@ bool ContentParent::InitInternal(ProcessPriority aInitialPriority) {
+ 
+   gpm->AddListener(this);
+ 
+-  if (StaticPrefs::media_rdd_process_enabled()) {
+-    // Ensure the RDD process has been started.
+-    RDDProcessManager* rdd = RDDProcessManager::Get();
+-    rdd->LaunchRDDProcess();
+-  }
++  // TyTon: the RDD process starts when a page first has something for it, see
++  // RemoteMediaManagerChild::LaunchRDDProcessIfNeeded.
+ 
+   nsStyleSheetService* sheetService = nsStyleSheetService::GetInstance();
+   if (sheetService) {
+diff --git a/dom/ipc/ContentProcess.cpp b/dom/ipc/ContentProcess.cpp
+index 235691e3a2..ad1a66c9d3 100644
+--- a/dom/ipc/ContentProcess.cpp
++++ b/dom/ipc/ContentProcess.cpp
+@@ -14,8 +14,13 @@
+ #  include "mozilla/SandboxSettings.h"
+ #endif
+ 
++#if defined(XP_WIN)
++#  include <dwrite.h>
++#endif
++
+ #include "mozilla/GeckoArgs.h"
+ #include "mozilla/Omnijar.h"
++#include "mozilla/gfx/2D.h"
+ #include "mozilla/ipc/BackgroundChild.h"
+ #include "mozilla/ipc/ProcessUtils.h"
+ #include "nsAppRunner.h"
+@@ -197,6 +202,15 @@ void ContentProcess::InfallibleInit(int aArgc, char* aArgv[]) {
+   // background thread since we'll likely need database information very soon.
+   mozilla::ipc::BackgroundChild::Startup();
+   mozilla::ipc::BackgroundChild::InitContentStarter(&mContent);
++
++#if defined(XP_WIN)
++  // TyTon: read the system's fonts now, instead of when the browser has told
++  // what the process needs to know. While the browser starts, that takes a
++  // while, and reading the fonts does too: 50 ms if Windows' font cache is off.
++  if (gfx::Factory::EnsureDWriteFactory()) {
++    gfx::Factory::GetDWriteSystemFonts();
++  }
++#endif
+ }
+ 
+ // Note: CleanUp() never gets called in non-debug builds because we exit early
+diff --git a/dom/ipc/PreallocatedProcessManager.cpp b/dom/ipc/PreallocatedProcessManager.cpp
+index 282e9c2321..1fc4b7e87b 100644
+--- a/dom/ipc/PreallocatedProcessManager.cpp
++++ b/dom/ipc/PreallocatedProcessManager.cpp
+@@ -367,6 +367,13 @@ PreallocatedProcessManager::GetPPMImpl() {
+   return PreallocatedProcessManagerImpl::Singleton();
+ }
+ 
++/* static */
++void PreallocatedProcessManager::AllocateFirst() {
++  if (auto impl = GetPPMImpl()) {
++    impl->AllocateNow();
++  }
++}
++
+ /* static */
+ bool PreallocatedProcessManager::Enabled() {
+   if (auto impl = GetPPMImpl()) {
+diff --git a/dom/ipc/PreallocatedProcessManager.h b/dom/ipc/PreallocatedProcessManager.h
+index ffd7fe242a..4d9b99361e 100644
+--- a/dom/ipc/PreallocatedProcessManager.h
++++ b/dom/ipc/PreallocatedProcessManager.h
+@@ -38,6 +38,9 @@ class PreallocatedProcessManager final {
+ 
+   static bool Enabled();
+ 
++  /** TyTon: starts the first process right away. For the browser's own start. */
++  static void AllocateFirst();
++
+   /**
+    * Before first paint we don't want to allocate any processes in the
+    * background. To avoid that, the PreallocatedProcessManager won't start up
+diff --git a/dom/ipc/ProcessIsolation.cpp b/dom/ipc/ProcessIsolation.cpp
+index b5ba80ff4a..3dc09a64f3 100644
+--- a/dom/ipc/ProcessIsolation.cpp
++++ b/dom/ipc/ProcessIsolation.cpp
+@@ -1240,11 +1240,10 @@ Result<WorkerIsolationOptions, nsresult> IsolationOptionsForWorker(
+ 
+   // If we should be isolating this site, we can determine the correct fission
+   // remote type from the principal's site-origin.
++  // TyTon: service workers don't get a process of their own beside the site's.
+   if (ShouldIsolateSite(resultOrPrecursor, aUseRemoteSubframes)) {
+     options.mRemoteType = options.mRemoteType.WithSiteOrigin(
+-        siteOriginNoSuffix, aWorkerKind == WorkerKindService
+-                                ? RemoteType::Kind::WebServiceWorker
+-                                : RemoteType::Kind::WebContent);
++        siteOriginNoSuffix, RemoteType::Kind::WebContent);
+   }
+ 
+   MOZ_LOG(gProcessIsolationLog, LogLevel::Debug,
+diff --git a/dom/ipc/WindowGlobalChild.cpp b/dom/ipc/WindowGlobalChild.cpp
+index dd8b78df82..f498f76ee5 100644
+--- a/dom/ipc/WindowGlobalChild.cpp
++++ b/dom/ipc/WindowGlobalChild.cpp
+@@ -47,6 +47,7 @@
+ #include "mozilla/gfx/2D.h"
+ #include "mozilla/gfx/CrossProcessPaint.h"
+ #include "mozilla/ipc/Endpoint.h"
++#include "mozilla/tyton/Shield.h"
+ #include "nsAtom.h"
+ #include "nsContentUtils.h"
+ #include "nsDocShell.h"
+@@ -991,6 +992,7 @@ mozilla::ipc::IPCResult WindowGlobalChild::RecvAddBlockedFrameNodeByClassifier(
+ 
+   MOZ_ASSERT(aNode.get()->GetEmbedderElement()->OwnerDoc() == doc);
+   doc->AddBlockedNodeByClassifier(aNode.get()->GetEmbedderElement());
++  tyton::Shield::HideBlocked(*aNode.get()->GetEmbedderElement());
+   return IPC_OK();
+ }
+ 
+diff --git a/dom/media/ipc/RDDParent.cpp b/dom/media/ipc/RDDParent.cpp
+index 4ee42d8d98..df88158d6e 100644
+--- a/dom/media/ipc/RDDParent.cpp
++++ b/dom/media/ipc/RDDParent.cpp
+@@ -226,7 +226,8 @@ mozilla::ipc::IPCResult RDDParent::RecvInitVideoBridge(
+     if (devmgr) {
+       devmgr->ImportDeviceInfo(aContentDeviceData.d3d11());
+       if (aCreateHardwareDevice) {
+-        devmgr->CreateContentDevices();
++        // TyTon: mostly this process only says what it could play.
++        devmgr->CreateContentDevicesWhenNeeded();
+       }
+     }
+   }
+diff --git a/dom/media/mediasource/SourceBufferTask.h b/dom/media/mediasource/SourceBufferTask.h
+index 64db1d41ce..60f1e215d5 100644
+--- a/dom/media/mediasource/SourceBufferTask.h
++++ b/dom/media/mediasource/SourceBufferTask.h
+@@ -92,8 +92,11 @@ class RangeRemovalTask : public SourceBufferTask {
+ 
+ class EvictDataTask : public SourceBufferTask {
+  public:
+-  EvictDataTask(const media::TimeUnit& aPlaybackTime, int64_t aSizetoEvict)
+-      : mPlaybackTime(aPlaybackTime), mSizeToEvict(Some(aSizetoEvict)) {}
++  EvictDataTask(const media::TimeUnit& aPlaybackTime, int64_t aSizetoEvict,
++                bool aOnlyShown = false)
++      : mPlaybackTime(aPlaybackTime),
++        mSizeToEvict(Some(aSizetoEvict)),
++        mOnlyShown(aOnlyShown) {}
+ 
+   explicit EvictDataTask(const media::TimeUnit& aPlaybackTime)
+       : mPlaybackTime(aPlaybackTime), mSizeToEvict(Nothing()) {}
+@@ -106,6 +109,8 @@ class EvictDataTask : public SourceBufferTask {
+   // If not present, that means the size of eviction will be determined
+   // automatically depends on the current buffer condition.
+   Maybe<int64_t> mSizeToEvict;
++  // TyTon: Leaves everything alone that comes after the playback time.
++  bool mOnlyShown = false;
+ };
+ 
+ class DetachTask : public SourceBufferTask {
+diff --git a/dom/media/mediasource/TrackBuffersManager.cpp b/dom/media/mediasource/TrackBuffersManager.cpp
+index ef8b94151e..0c1f9a9bf1 100644
+--- a/dom/media/mediasource/TrackBuffersManager.cpp
++++ b/dom/media/mediasource/TrackBuffersManager.cpp
+@@ -97,6 +97,8 @@ TrackBuffersManager::TrackBuffersManager(MediaSourceDecoder* aParentDecoder,
+           "media.mediasource.eviction_threshold.video", 150 * 1024 * 1024)),
+       mAudioEvictionThreshold(Preferences::GetUint(
+           "media.mediasource.eviction_threshold.audio", 20 * 1024 * 1024)),
++      mShownEvictionThreshold(
++          Preferences::GetUint("media.mediasource.eviction_threshold.shown")),
+       mEvictionBufferWatermarkRatio(0.9),
+       mEvictionState(EvictionState::NO_EVICTION_NEEDED),
+       mMutex("TrackBuffersManager"),
+@@ -240,7 +242,8 @@ void TrackBuffersManager::ProcessTasks() {
+     }
+     case Type::EvictData:
+       DoEvictData(task->As<EvictDataTask>()->mPlaybackTime,
+-                  task->As<EvictDataTask>()->mSizeToEvict);
++                  task->As<EvictDataTask>()->mSizeToEvict,
++                  task->As<EvictDataTask>()->mOnlyShown);
+       break;
+     case Type::Abort:
+       // not handled yet, and probably never.
+@@ -349,6 +352,10 @@ TrackBuffersManager::EvictDataResult TrackBuffersManager::EvictData(
+       EvictionThreshold(aType) / 1024, toEvict / 1024, canEvict / 1024);
+ 
+   if (toEvict <= 0) {
++    const int64_t shown = int64_t(canEvict) - mShownEvictionThreshold;
++    if (mShownEvictionThreshold > 0 && shown > 0) {
++      QueueTask(new EvictDataTask(aPlaybackTime, shown, true));
++    }
+     mEvictionState = EvictionState::NO_EVICTION_NEEDED;
+     return EvictDataResult::NO_DATA_EVICTED;
+   }
+@@ -552,12 +559,15 @@ int64_t TrackBuffersManager::EvictionThreshold(
+ }
+ 
+ void TrackBuffersManager::DoEvictData(const TimeUnit& aPlaybackTime,
+-                                      Maybe<int64_t> aSizeToEvict) {
++                                      Maybe<int64_t> aSizeToEvict,
++                                      bool aOnlyShown) {
+   mTaskQueueCapability->AssertOnCurrentThread();
+   AUTO_PROFILER_LABEL("TrackBuffersManager::DoEvictData", MEDIA_PLAYBACK);
+   MSE_DEBUG("DoEvictData, time={}", aPlaybackTime.ToMicroseconds());
+ 
+-  mEvictionState = EvictionState::EVICTION_COMPLETED;
++  if (!aOnlyShown) {
++    mEvictionState = EvictionState::EVICTION_COMPLETED;
++  }
+ 
+   // Video is what takes the most space, only evict there if we have video.
+   auto& track = HasVideo() ? mVideoTracks : mAudioTracks;
+@@ -684,7 +694,7 @@ void TrackBuffersManager::DoEvictData(const TimeUnit& aPlaybackTime,
+     }
+   }
+ 
+-  if (mSizeSourceBuffer <= finalSize) {
++  if (aOnlyShown || mSizeSourceBuffer <= finalSize) {
+     MSE_DEBUG("Total buffer size is already smaller than final size");
+     return;
+   }
+diff --git a/dom/media/mediasource/TrackBuffersManager.h b/dom/media/mediasource/TrackBuffersManager.h
+index 55cad9ac16..b3dd0c402f 100644
+--- a/dom/media/mediasource/TrackBuffersManager.h
++++ b/dom/media/mediasource/TrackBuffersManager.h
+@@ -306,7 +306,7 @@ class TrackBuffersManager final
+       const nsTArray<RefPtr<MediaRawData>>& aSamples);
+ 
+   void DoEvictData(const media::TimeUnit& aPlaybackTime,
+-                   Maybe<int64_t> aSizeToEvict)
++                   Maybe<int64_t> aSizeToEvict, bool aOnlyShown)
+       MOZ_REQUIRES(mTaskQueueCapability);
+ 
+   void GetDebugInfo(dom::TrackBuffersManagerDebugInfo& aInfo) const
+@@ -552,6 +552,8 @@ class TrackBuffersManager final
+   Atomic<int64_t> mSizeSourceBuffer;
+   const int64_t mVideoEvictionThreshold;
+   const int64_t mAudioEvictionThreshold;
++  // TyTon: How much of what was already shown stays, 0 for no limit of its own.
++  const int64_t mShownEvictionThreshold;
+   // A ratio of buffer fullness that we use for the auto eviction,
+   const double mEvictionBufferWatermarkRatio;
+   enum class EvictionState {
+diff --git a/gfx/ipc/GPUParent.cpp b/gfx/ipc/GPUParent.cpp
+index 992d5cef77..2ebbd3d97b 100644
+--- a/gfx/ipc/GPUParent.cpp
++++ b/gfx/ipc/GPUParent.cpp
+@@ -185,6 +185,21 @@ bool GPUParent::Init(mozilla::ipc::UntypedEndpoint&& aEndpoint,
+     return false;
+   }
+ 
++#if defined(XP_WIN)
++  DeviceManagerDx::Init();
++  if (mLoadDriverEarly) {
++    NS_DispatchBackgroundTask(
++        NS_NewRunnableFunction(
++            "DeviceManagerDx::CreateCompositorDeviceEarly",
++            [] {
++              if (DeviceManagerDx* manager = DeviceManagerDx::Get()) {
++                manager->CreateCompositorDeviceEarly();
++              }
++            }),
++        NS_DISPATCH_EVENT_MAY_BLOCK);
++  }
++#endif
++
+   // Ensure the observer service exists.
+   ProcessPriorityManager::Init();
+ 
+@@ -198,7 +213,6 @@ bool GPUParent::Init(mozilla::ipc::UntypedEndpoint&& aEndpoint,
+   gfxPlatform::InitMoz2DLogging();
+ #if defined(XP_WIN)
+   gfxWindowsPlatform::InitMemoryReportersForGPUProcess();
+-  DeviceManagerDx::Init();
+   GpuProcessD3D11TextureMap::Init();
+   auto rv = wmf::MediaFoundationInitializer::HasInitialized();
+   if (!rv) {
+@@ -329,12 +343,9 @@ mozilla::ipc::IPCResult GPUParent::RecvInit(
+ 
+ #if defined(XP_WIN)
+   if (gfxConfig::IsEnabled(Feature::D3D11_COMPOSITING)) {
++    // TyTon: GetCanvasDevice creates the canvas device.
+     if (DeviceManagerDx::Get()->CreateCompositorDevices() && useRemoteCanvas) {
+-      if (DeviceManagerDx::Get()->CreateCanvasDevice()) {
+-        gfxDWriteFont::InitDWriteSupport();
+-      } else {
+-        gfxWarning() << "Failed to create canvas device.";
+-      }
++      gfxDWriteFont::InitDWriteSupport();
+     }
+   }
+   DeviceManagerDx::Get()->CreateDirectCompositionDevice();
+diff --git a/gfx/ipc/GPUParent.h b/gfx/ipc/GPUParent.h
+index 0f839151cd..df59db03d4 100644
+--- a/gfx/ipc/GPUParent.h
++++ b/gfx/ipc/GPUParent.h
+@@ -38,6 +38,11 @@ class GPUParent final : public PGPUParent {
+   // Check for memory pressure and notify the parent process if necessary.
+   static bool MaybeFlushMemory();
+ 
++#if defined(XP_WIN)
++  // TyTon: before Init. See DeviceManagerDx::CreateCompositorDeviceEarly.
++  void LoadDriverEarly(bool aEarly) { mLoadDriverEarly = aEarly; }
++#endif
++
+   bool Init(mozilla::ipc::UntypedEndpoint&& aEndpoint,
+             const char* aParentBuildID);
+   void NotifyDeviceReset(DeviceResetReason aReason,
+@@ -128,6 +133,9 @@ class GPUParent final : public PGPUParent {
+   ~GPUParent();
+ 
+   const TimeStamp mLaunchTime;
++#if defined(XP_WIN)
++  bool mLoadDriverEarly = false;
++#endif
+   RefPtr<VsyncBridgeParent> mVsyncBridge;
+   RefPtr<ChildProfilerController> mProfilerController;
+   ipc::AsyncBlockers mShutdownBlockers;
+diff --git a/gfx/ipc/GPUProcessHost.cpp b/gfx/ipc/GPUProcessHost.cpp
+index 39c175e60a..30b95bb1a5 100644
+--- a/gfx/ipc/GPUProcessHost.cpp
++++ b/gfx/ipc/GPUProcessHost.cpp
+@@ -128,6 +128,14 @@ bool GPUProcessHost::WaitForLaunch() {
+   return CompleteInitSynchronously();
+ }
+ 
++void GPUProcessHost::InitEarly() {
++  constexpr int32_t kUsualMs = 15;
++  if (mLaunchPhase == LaunchPhase::Waiting &&
++      GeckoChildProcessHost::WaitForProcessHandle(kUsualMs)) {
++    InitAfterConnect(true);
++  }
++}
++
+ void GPUProcessHost::OnProcessLaunchError(const base::LaunchError aError) {
+   bool oom = false;
+ #ifdef XP_WIN
+diff --git a/gfx/ipc/GPUProcessHost.h b/gfx/ipc/GPUProcessHost.h
+index 51fc07c238..0e1b76dfaf 100644
+--- a/gfx/ipc/GPUProcessHost.h
++++ b/gfx/ipc/GPUProcessHost.h
+@@ -73,6 +73,13 @@ class GPUProcessHost final : public mozilla::ipc::GeckoChildProcessHost {
+   // Returns true if the process is successfully initialized; false otherwise.
+   bool WaitForLaunch();
+ 
++  // TyTon: sends the first message as soon as the process exists, instead of
++  // when the main thread returns to its event loop the next time. So the
++  // graphics card gets ready while the main thread does the rest of its start.
++  // If the process takes longer than usual to exist, everything goes on as if
++  // this hadn't been called.
++  void InitEarly();
++
+   // Inform the process that it should clean up its resources and shut down.
+   // This initiates an asynchronous shutdown sequence. After this method
+   // returns, it is safe for the caller to forget its pointer to the
+diff --git a/gfx/ipc/GPUProcessImpl.cpp b/gfx/ipc/GPUProcessImpl.cpp
+index 72af7018c6..7d470efc11 100644
+--- a/gfx/ipc/GPUProcessImpl.cpp
++++ b/gfx/ipc/GPUProcessImpl.cpp
+@@ -39,6 +39,10 @@ bool GPUProcessImpl::Init(int aArgc, char* aArgv[]) {
+     return false;
+   }
+ 
++#if defined(XP_WIN)
++  mGPU->LoadDriverEarly(sWithD3D11.IsPresent(aArgc, aArgv));
++#endif
++
+   return mGPU->Init(TakeInitialEndpoint(), *parentBuildID);
+ }
+ 
+diff --git a/gfx/ipc/GPUProcessImpl.h b/gfx/ipc/GPUProcessImpl.h
+index cc050b89e3..dfcc5988c9 100644
+--- a/gfx/ipc/GPUProcessImpl.h
++++ b/gfx/ipc/GPUProcessImpl.h
+@@ -5,6 +5,7 @@
+ #define _include_gfx_ipc_GPUProcessImpl_h_
+ 
+ #include "GPUParent.h"
++#include "mozilla/GeckoArgs.h"
+ #include "mozilla/ipc/ProcessChild.h"
+ 
+ #if defined(XP_WIN)
+@@ -14,6 +15,12 @@
+ namespace mozilla {
+ namespace gfx {
+ 
++#if defined(XP_WIN)
++// TyTon: the compositor will use Direct3D 11, so load the graphics driver while
++// the process starts.
++inline geckoargs::CommandLineArg<bool> sWithD3D11{"-withD3D11", "withd3d11"};
++#endif
++
+ // This class owns the subprocess instance of a PGPU - which in this case,
+ // is a GPUParent. It is instantiated as a singleton in XRE_InitChildProcess.
+ class GPUProcessImpl final : public ipc::ProcessChild {
+diff --git a/gfx/ipc/GPUProcessManager.cpp b/gfx/ipc/GPUProcessManager.cpp
+index 4e00d547e8..49d30a136b 100644
+--- a/gfx/ipc/GPUProcessManager.cpp
++++ b/gfx/ipc/GPUProcessManager.cpp
+@@ -5,6 +5,7 @@
+ #include "GPUProcessManager.h"
+ 
+ #include "GPUProcessHost.h"
++#include "GPUProcessImpl.h"
+ #include "GPUProcessListener.h"
+ #include "gfxConfig.h"
+ #include "gfxPlatform.h"
+@@ -15,6 +16,7 @@
+ #include "mozilla/RDDProcessManager.h"
+ #include "mozilla/RemoteMediaManagerChild.h"
+ #include "mozilla/RemoteMediaManagerParent.h"
++#include "mozilla/ScopeExit.h"
+ #include "mozilla/Sprintf.h"
+ #include "mozilla/StaticPrefs_gfx.h"
+ #include "mozilla/StaticPrefs_layers.h"
+@@ -286,6 +288,9 @@ nsresult GPUProcessManager::LaunchGPUProcess() {
+ 
+   geckoargs::ChildProcessArgs extraArgs;
+   ipc::ProcessChild::AddPlatformBuildID(extraArgs);
++#if defined(XP_WIN)
++  sWithD3D11.Put(gfxConfig::IsEnabled(Feature::D3D11_COMPOSITING), extraArgs);
++#endif
+ 
+   GPUPROCESS_LOG("Launching GPU process, attempt {}", mTotalProcessAttempts);
+ 
+@@ -300,6 +305,12 @@ nsresult GPUProcessManager::LaunchGPUProcess() {
+   return NS_OK;
+ }
+ 
++void GPUProcessManager::InitGPUProcessEarly() {
++  if (mProcess && !mProcess->IsConnected()) {
++    mProcess->InitEarly();
++  }
++}
++
+ bool GPUProcessManager::IsGPUProcessLaunching() {
+   MOZ_ASSERT(NS_IsMainThread());
+   return !!mProcess && !mGPUChild;
+@@ -404,6 +415,14 @@ bool GPUProcessManager::IsGPUReady() const {
+   return false;
+ }
+ 
++RefPtr<GenericNonExclusivePromise> GPUProcessManager::WhenGPUReady() {
++  MOZ_ASSERT(NS_IsMainThread());
++  if (!IsGPUProcessLaunching()) {
++    return GenericNonExclusivePromise::CreateAndResolve(true, __func__);
++  }
++  return mWhenReady.Ensure(__func__);
++}
++
+ nsresult GPUProcessManager::EnsureGPUReady() {
+   MOZ_ASSERT(NS_IsMainThread());
+ 
+@@ -593,6 +612,8 @@ GPUProcessManager::CreateUiCompositorController(nsIWidget* aWidget,
+ 
+ void GPUProcessManager::OnProcessLaunchComplete(GPUProcessHost* aHost) {
+   MOZ_ASSERT(mProcess && mProcess == aHost);
++  auto ready = MakeScopeExit(
++      [&] { mWhenReady.ResolveIfExists(true, "OnProcessLaunchComplete"); });
+ 
+   // By definition, the process failing to launch is an unstable attempt. While
+   // we did not get to the point where we are using the features, we should just
+@@ -1312,6 +1333,7 @@ void GPUProcessManager::DestroyProcess(bool aUnexpectedShutdown) {
+   mProcessToken = 0;
+   mProcess = nullptr;
+   mGPUChild = nullptr;
++  mWhenReady.ResolveIfExists(false, __func__);
+   mQueuedPrefs.Clear();
+   if (mVsyncBridge) {
+     mVsyncBridge->Close();
+diff --git a/gfx/ipc/GPUProcessManager.h b/gfx/ipc/GPUProcessManager.h
+index 64ae49b3ad..f8a46d9550 100644
+--- a/gfx/ipc/GPUProcessManager.h
++++ b/gfx/ipc/GPUProcessManager.h
+@@ -8,6 +8,7 @@
+ #include "base/basictypes.h"
+ #include "base/process.h"
+ #include "mozilla/Hal.h"
++#include "mozilla/MozPromise.h"
+ #include "mozilla/dom/ipc/IdType.h"
+ #include "mozilla/gfx/GPUProcessHost.h"
+ #include "mozilla/gfx/PGPUChild.h"
+@@ -91,6 +92,9 @@ class GPUProcessManager final : public GPUProcessHost::Listener {
+   nsresult LaunchGPUProcess();
+   bool IsGPUProcessLaunching();
+ 
++  // TyTon: see GPUProcessHost::InitEarly.
++  void InitGPUProcessEarly();
++
+   // Ensure that GPU-bound methods can be used. If no GPU process is being
+   // used, or one is launched and ready, this function returns immediately.
+   // Otherwise it blocks until the GPU process has finished launching.
+@@ -109,6 +113,11 @@ class GPUProcessManager final : public GPUProcessHost::Listener {
+ 
+   bool IsGPUReady() const;
+ 
++  // TyTon: for those who can wait without keeping the main thread. Settled
++  // when the GPU process on its way is ready or has failed, at once if there is
++  // none. EnsureGPUReady() returns quickly then, unless it has to try again.
++  RefPtr<GenericNonExclusivePromise> WhenGPUReady();
++
+   already_AddRefed<CompositorSession> CreateTopLevelCompositor(
+       nsIWidget* aWidget, CSSToLayoutDeviceScale aScale,
+       const CompositorOptions& aOptions, bool aUseExternalSurfaceSize,
+@@ -413,6 +422,7 @@ class GPUProcessManager final : public GPUProcessHost::Listener {
+   Maybe<wr::WebRenderError> mLastError;
+   Maybe<nsCString> mLastErrorMsg;
+   GPUChild* mGPUChild;
++  MozPromiseHolder<GenericNonExclusivePromise> mWhenReady;
+   RefPtr<VsyncBridgeChild> mVsyncBridge;
+   // Collects any pref changes that occur during process launch (after
+   // the initial map is passed in command-line arguments) to be sent
+diff --git a/gfx/layers/d3d11/TextureD3D11.cpp b/gfx/layers/d3d11/TextureD3D11.cpp
+index 372fda03c9..53f5f2f836 100644
+--- a/gfx/layers/d3d11/TextureD3D11.cpp
++++ b/gfx/layers/d3d11/TextureD3D11.cpp
+@@ -1328,6 +1328,19 @@ void DXGITextureHostD3D11::PushDisplayItems(
+   }
+ }
+ 
++// On AMD's cards, a video with a layer of its own takes the card three times the
++// work of a video that is drawn along with the page, and 260 MB more of its
++// memory (4K at 60 frames per second on a Radeon RX 7900 XT). HDR needs that
++// layer though, because WebRender draws pages in SDR.
++static bool IsLayerWorthIt(const SurfaceDescriptorD3D10& aVideo) {
++  return !gfx::gfxVars::AdapterVendorID().EqualsLiteral("0x1002") ||
++         StaticPrefs::
++             gfx_webrender_dcomp_video_hw_overlay_win_force_enabled_AtStartup() ||
++         aVideo.colorSpace() == gfx::ColorSpace2::BT2020 ||
++         aVideo.transferFunction() == gfx::TransferFunction::PQ ||
++         aVideo.transferFunction() == gfx::TransferFunction::HLG;
++}
++
+ bool DXGITextureHostD3D11::SupportsExternalCompositing(
+     WebRenderBackend aBackend) {
+   if (aBackend == WebRenderBackend::SOFTWARE) {
+@@ -1341,7 +1354,8 @@ bool DXGITextureHostD3D11::SupportsExternalCompositing(
+       return true;
+     }
+     if (!(mFlags & TextureFlags::SOFTWARE_DECODED_VIDEO) &&
+-        (gfx::gfxVars::UseWebRenderDCompVideoHwOverlayWin())) {
++        (gfx::gfxVars::UseWebRenderDCompVideoHwOverlayWin()) &&
++        IsLayerWorthIt(mDescriptor)) {
+       return true;
+     }
+   }
+diff --git a/gfx/layers/ipc/CanvasTranslator.cpp b/gfx/layers/ipc/CanvasTranslator.cpp
+index 789a578982..7e3dead33a 100644
+--- a/gfx/layers/ipc/CanvasTranslator.cpp
++++ b/gfx/layers/ipc/CanvasTranslator.cpp
+@@ -122,6 +122,27 @@ void CanvasTranslator::Shutdown() {
+   }
+ }
+ 
++/* static */
++void CanvasTranslator::EndSharedContextIfUnused() {
++  MOZ_ASSERT(gfx::CanvasRenderThread::IsInCanvasRenderThread());
++  nsCOMPtr<nsIThread> thread =
++      gfx::CanvasRenderThread::GetCanvasRenderThread();
++  if (!thread) {
++    return;
++  }
++  // Pages often follow each other, and a new context takes a moment.
++  static uint32_t sLatest = 0;
++  thread->DelayedDispatch(
++      NS_NewRunnableFunction("CanvasTranslator::EndSharedContextIfUnused",
++                             [number = ++sLatest] {
++                               if (number == sLatest && sSharedContext &&
++                                   sSharedContext->hasOneRef()) {
++                                 sSharedContext = nullptr;
++                               }
++                             }),
++      60 * 1000);
++}
++
+ mozilla::ipc::IPCResult CanvasTranslator::RecvInitTranslator(
+     TextureType aTextureType, TextureType aWebglTextureType,
+     gfx::BackendType aBackendType, ipc::MutableSharedMemoryHandle&& aReadHandle,
+@@ -1538,6 +1559,7 @@ void CanvasTranslator::ClearTextureInfo() {
+   // to memory usage.
+   if (sSharedContext && sSharedContext->hasOneRef()) {
+     sSharedContext->ClearCaches();
++    EndSharedContextIfUnused();
+   }
+   if (mReferenceTextureData) {
+     if (mBaseDT) {
+diff --git a/gfx/layers/ipc/CanvasTranslator.h b/gfx/layers/ipc/CanvasTranslator.h
+index 9095d1aa0c..c8775c5acd 100644
+--- a/gfx/layers/ipc/CanvasTranslator.h
++++ b/gfx/layers/ipc/CanvasTranslator.h
+@@ -306,6 +306,10 @@ class CanvasTranslator final : public gfx::InlineTranslator,
+ 
+   static void Shutdown();
+ 
++  // TyTon: ends the shared context if nobody has used it for a minute. It holds
++  // a connection to the graphics card that takes about 40 MB.
++  static void EndSharedContextIfUnused();
++
+   struct ExportSurface {
+     RefPtr<gfx::SourceSurface> mData;
+     std::shared_ptr<gl::SharedSurface> mSharedSurface;
+diff --git a/gfx/layers/ipc/CompositorVsyncScheduler.cpp b/gfx/layers/ipc/CompositorVsyncScheduler.cpp
+index 331c4531da..23ed7891a7 100644
+--- a/gfx/layers/ipc/CompositorVsyncScheduler.cpp
++++ b/gfx/layers/ipc/CompositorVsyncScheduler.cpp
+@@ -28,6 +28,7 @@
+ #include "nsCOMPtr.h"          // for already_AddRefed
+ #include "nsDebug.h"           // for NS_ASSERTION, etc
+ #include "nsISupportsImpl.h"   // for MOZ_COUNT_CTOR, etc
++#include "nsITimer.h"
+ #include "nsIWidget.h"         // for nsIWidget
+ #include "nsThreadUtils.h"     // for NS_IsMainThread
+ #if defined(XP_WIN) || defined(MOZ_WIDGET_GTK)
+@@ -103,6 +104,7 @@ void CompositorVsyncScheduler::Destroy() {
+   UnobserveVsync();
+   mVsyncObserver->Destroy();
+   mVsyncObserver = nullptr;
++  CancelVideoTimer();
+ 
+   mCompositeRequestedAt = TimeStamp();
+   CancelCurrentCompositeTask();
+@@ -168,6 +170,67 @@ void CompositorVsyncScheduler::ScheduleComposition(wr::RenderReasons aReasons) {
+   }
+ }
+ 
++void CompositorVsyncScheduler::ScheduleCompositionAt(
++    const TimeStamp& aTime, wr::RenderReasons aReasons) {
++  MOZ_RELEASE_ASSERT(CompositorThreadHolder::IsInCompositorThread());
++  if (!mVsyncObserver) {
++    // Destroy was already called on this object.
++    return;
++  }
++  // On other screens, pictures have to keep step with the refreshes, and there
++  // aren't many more of those.
++  static constexpr double kLongestRefresh_ms = 3.0;
++  const TimeDuration refresh = mVsyncSchedulerOwner->GetVsyncInterval();
++  if (mAsapScheduling || refresh.ToMilliseconds() > kLongestRefresh_ms) {
++    ScheduleComposition(aReasons);
++    return;
++  }
++  if (mCompositeRequestedAt) {
++    return;  // the next refresh brings the video a look too
++  }
++  const TimeStamp now = TimeStamp::Now();
++  const TimeStamp due =
++      std::max(aTime ? aTime : now, mLastComposeTime.Time() + refresh);
++  if (mVideoTimerDue && mVideoTimerDue <= due) {
++    return;  // that look comes back here
++  }
++  CancelVideoTimer();
++  auto timer = NS_NewTimerWithCallback(
++      [self = RefPtr{this}, aReasons](nsITimer*) {
++        self->ComposeForVideo(aReasons);
++      },
++      std::max(due - now, TimeDuration()), nsITimer::TYPE_ONE_SHOT,
++      "layers::CompositorVsyncScheduler::ScheduleCompositionAt"_ns,
++      CompositorThread());
++  if (timer.isErr()) {
++    ScheduleComposition(aReasons);
++    return;
++  }
++  mVideoTimer = timer.unwrap();
++  mVideoTimerDue = due;
++}
++
++void CompositorVsyncScheduler::ComposeForVideo(wr::RenderReasons aReasons) {
++  MOZ_RELEASE_ASSERT(CompositorThreadHolder::IsInCompositorThread());
++  CancelVideoTimer();
++  if (!mVsyncObserver || mCompositeRequestedAt) {
++    return;
++  }
++  // mVsyncNotificationsSkipped goes on: a video is no reason to follow the
++  // screen's refreshes any longer.
++  mLastComposeTime = SampleTime::FromNow();
++  mVsyncSchedulerOwner->CompositeToTarget(VsyncId(), aReasons, nullptr,
++                                          nullptr);
++}
++
++void CompositorVsyncScheduler::CancelVideoTimer() {
++  if (mVideoTimer) {
++    mVideoTimer->Cancel();
++    mVideoTimer = nullptr;
++  }
++  mVideoTimerDue = TimeStamp();
++}
++
+ void CompositorVsyncScheduler::NotifyVsync(const VsyncEvent& aVsync) {
+   // Called from the vsync dispatch thread. When in the GPU Process, that's
+   // the same as the compositor thread.
+@@ -265,6 +328,7 @@ void CompositorVsyncScheduler::Composite(const VsyncEvent& aVsyncEvent,
+   if (mCompositeRequestedAt || mAsapScheduling) {
+     mCompositeRequestedAt = TimeStamp();
+     mLastComposeTime = SampleTime::FromVsync(aVsyncEvent.mTime);
++    CancelVideoTimer();
+ 
+     // Tell the owner to do a composite
+     mVsyncSchedulerOwner->CompositeToTarget(aVsyncEvent.mId, aReasons, nullptr,
+diff --git a/gfx/layers/ipc/CompositorVsyncScheduler.h b/gfx/layers/ipc/CompositorVsyncScheduler.h
+index 73e2c9376b..616dd6b6bf 100644
+--- a/gfx/layers/ipc/CompositorVsyncScheduler.h
++++ b/gfx/layers/ipc/CompositorVsyncScheduler.h
+@@ -15,8 +15,11 @@
+ #include "mozilla/layers/SampleTime.h"
+ #include "mozilla/webrender/webrender_ffi.h"
+ #include "mozilla/widget/CompositorWidget.h"
++#include "nsCOMPtr.h"
+ #include "nsISupportsImpl.h"
+ 
++class nsITimer;
++
+ namespace mozilla {
+ 
+ class CancelableRunnable;
+@@ -60,6 +63,15 @@ class CompositorVsyncScheduler {
+    */
+   void ScheduleComposition(wr::RenderReasons aReasons);
+ 
++  /**
++   * TyTon: the same for a video, whose next picture is due at aTime (null: now).
++   * Some screens refresh 540 times a second. There, following every refresh to
++   * find the 24 to 60 that bring a picture takes more than half of the work of
++   * drawing a video, so this sleeps in between.
++   */
++  void ScheduleCompositionAt(const TimeStamp& aTime,
++                             wr::RenderReasons aReasons);
++
+   /**
+    * Cancel any composite task that has been scheduled but hasn't run yet.
+    *
+@@ -133,6 +145,10 @@ class CompositorVsyncScheduler {
+   void ObserveVsync();
+   void UnobserveVsync();
+ 
++  // TyTon: see ScheduleCompositionAt()
++  void ComposeForVideo(wr::RenderReasons aReasons);
++  void CancelVideoTimer();
++
+   void DispatchVREvents(TimeStamp aVsyncTimestamp);
+ 
+   class Observer final : public VsyncObserver {
+@@ -166,6 +182,9 @@ class CompositorVsyncScheduler {
+   int32_t mVsyncNotificationsSkipped;
+   widget::CompositorWidget* mWidget;
+   RefPtr<CompositorVsyncScheduler::Observer> mVsyncObserver;
++  // TyTon: for the next picture of a video, and when that is
++  nsCOMPtr<nsITimer> mVideoTimer;
++  TimeStamp mVideoTimerDue;
+ 
+   mozilla::Monitor mCurrentCompositeTaskMonitor;
+   RefPtr<CancelableRunnable> mCurrentCompositeTask
+diff --git a/gfx/layers/wr/AsyncImagePipelineManager.h b/gfx/layers/wr/AsyncImagePipelineManager.h
+index 06f42433bb..d2fab56963 100644
+--- a/gfx/layers/wr/AsyncImagePipelineManager.h
++++ b/gfx/layers/wr/AsyncImagePipelineManager.h
+@@ -84,6 +84,9 @@ class AsyncImagePipelineManager final {
+                           CompositionOpportunityId aCompositionOpportunityId) {
+     mCompositionTime = aTimeStamp;
+     mCompositionOpportunityId = aCompositionOpportunityId;
++    if (!mCompositionTime.IsNull()) {
++      mNextPictureTime = TimeStamp();
++    }
+     if (!mCompositionTime.IsNull() && !mCompositeUntilTime.IsNull() &&
+         mCompositionTime >= mCompositeUntilTime) {
+       mCompositeUntilTime = TimeStamp();
+@@ -93,8 +96,14 @@ class AsyncImagePipelineManager final {
+     if (mCompositeUntilTime.IsNull() || mCompositeUntilTime < aTimeStamp) {
+       mCompositeUntilTime = aTimeStamp;
+     }
++    if (mNextPictureTime.IsNull() || aTimeStamp < mNextPictureTime) {
++      mNextPictureTime = aTimeStamp;
++    }
+   }
+   TimeStamp GetCompositeUntilTime() const { return mCompositeUntilTime; }
++  // TyTon: when the first of the videos is due to change, by what the last
++  // composition saw. Null if it saw none of the pictures to come.
++  TimeStamp GetNextPictureTime() const { return mNextPictureTime; }
+ 
+   void AddAsyncImagePipeline(const wr::PipelineId& aPipelineId,
+                              WebRenderImageHost* aImageHost);
+@@ -289,6 +298,7 @@ class AsyncImagePipelineManager final {
+   // change its rendering at this time. In order not to miss it, we composite
+   // on every vsync until this time occurs (this is the latest such time).
+   TimeStamp mCompositeUntilTime;
++  TimeStamp mNextPictureTime;
+ 
+   nsTArray<ImageCompositeNotificationInfo> mImageCompositeNotifications;
+ 
+diff --git a/gfx/layers/wr/WebRenderBridgeParent.cpp b/gfx/layers/wr/WebRenderBridgeParent.cpp
+index ca1cffaf1c..c3089d186f 100644
+--- a/gfx/layers/wr/WebRenderBridgeParent.cpp
++++ b/gfx/layers/wr/WebRenderBridgeParent.cpp
+@@ -2915,7 +2915,8 @@ void WebRenderBridgeParent::MaybeGenerateFrame(VsyncId aId,
+     // Trigger another CompositeToTarget() call because there might be another
+     // frame that we want to generate after this one.
+     // It will check if we actually want to generate the frame or not.
+-    mLateInit->mCompositorScheduler->ScheduleComposition(
++    mLateInit->mCompositorScheduler->ScheduleCompositionAt(
++        mLateInit->mAsyncImageManager->GetNextPictureTime(),
+         wr::RenderReasons::ASYNC_IMAGE_COMPOSITE_UNTIL);
+   }
+ 
+diff --git a/gfx/layers/wr/WebRenderImageHost.cpp b/gfx/layers/wr/WebRenderImageHost.cpp
+index 4fcf138cd7..aac5d1e683 100644
+--- a/gfx/layers/wr/WebRenderImageHost.cpp
++++ b/gfx/layers/wr/WebRenderImageHost.cpp
+@@ -104,12 +104,21 @@ void WebRenderImageHost::UseTextureHost(
+ 
+   SetImages(std::move(newImages));
+ 
++  // TyTon: a video sends the picture that is on the screen once more, with the
++  // ones that come next. That is no reason to draw before they are due.
++  TimeStamp due;
++  if (ImagesCount() > 1 && GetImage(0)->mFrameID == mLastFrameID &&
++      GetImage(0)->mProducerID == mLastProducerID &&
++      !GetImage(1)->mTimeStamp.IsNull()) {
++    due = GetImage(1)->mTimeStamp + TimeDuration::FromMilliseconds(BIAS_TIME_MS);
++  }
++
+   if (GetAsyncRef()) {
+     for (const auto& it : mWrBridges) {
+       RefPtr<WebRenderBridgeParent> wrBridge = it.second->WrBridge();
+       if (wrBridge && wrBridge->CompositorScheduler()) {
+-        wrBridge->CompositorScheduler()->ScheduleComposition(
+-            wr::RenderReasons::ASYNC_IMAGE);
++        wrBridge->CompositorScheduler()->ScheduleCompositionAt(
++            due, wr::RenderReasons::ASYNC_IMAGE);
+       }
+     }
+   }
+diff --git a/gfx/thebes/DeviceManagerDx.cpp b/gfx/thebes/DeviceManagerDx.cpp
+index cbad15cb49..527f8eed64 100644
+--- a/gfx/thebes/DeviceManagerDx.cpp
++++ b/gfx/thebes/DeviceManagerDx.cpp
+@@ -470,6 +470,50 @@ static inline bool ProcessOwnsCompositor() {
+ }
+ #endif
+ 
++// What the compositor's device is first tried with, on a real graphics card.
++static constexpr UINT kCompositorDeviceFlags =
++    D3D11_CREATE_DEVICE_BGRA_SUPPORT |
++    D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS |
++    D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
++
++void DeviceManagerDx::CreateCompositorDeviceEarly() {
++  MOZ_ASSERT(XRE_IsGPUProcess());
++  MutexAutoLock lock(mDeviceLock);
++
++  if (mCompositorDevice || StaticPrefs::layers_d3d11_force_warp_AtStartup()) {
++    return;
++  }
++
++  // As LoadD3D11, which needs gfxConfig. That isn't there yet.
++  if (!sD3D11CreateDeviceFn) {
++    nsModuleHandle module(LoadLibrarySystem32(L"d3d11.dll"));
++    auto* createDevice =
++        module ? (decltype(D3D11CreateDevice)*)GetProcAddress(
++                     module, "D3D11CreateDevice")
++               : nullptr;
++    if (!createDevice) {
++      return;
++    }
++    sD3D11CreateDeviceFn = createDevice;
++    mD3D11Module.steal(module);
++  }
++
++  RefPtr<IDXGIAdapter1> adapter = GetDXGIAdapterLocked();
++  DXGI_ADAPTER_DESC desc;
++  if (!adapter || FAILED(adapter->GetDesc(&desc)) || desc.VendorId == 0x1414) {
++    return;
++  }
++
++  HRESULT hr;
++  RefPtr<ID3D11Device> device;
++  if (CreateDevice(adapter, D3D_DRIVER_TYPE_UNKNOWN, kCompositorDeviceFlags, hr,
++                   device) &&
++      SUCCEEDED(hr)) {
++    mEarlyAdapter = std::move(adapter);
++    mEarlyDevice = std::move(device);
++  }
++}
++
+ bool DeviceManagerDx::CreateCompositorDevices() {
+   MutexAutoLock lock(mDeviceLock);
+   return CreateCompositorDevicesLocked();
+@@ -492,6 +536,8 @@ bool DeviceManagerDx::CreateCompositorDevicesLocked() {
+   }
+ 
+   CreateCompositorDevice(d3d11);
++  mEarlyAdapter = nullptr;
++  mEarlyDevice = nullptr;
+ 
+   if (!d3d11.IsEnabled()) {
+     MOZ_ASSERT(!mCompositorDevice);
+@@ -601,7 +647,7 @@ bool DeviceManagerDx::CreateCanvasDeviceLocked() {
+     return false;
+   }
+ 
+-  if (XRE_IsGPUProcess()) {
++  if (XRE_IsGPUProcess() && NS_IsMainThread()) {
+     Factory::SetDirect3D11Device(mCanvasDevice);
+   }
+ 
+@@ -725,6 +771,11 @@ void DeviceManagerDx::CreateContentDevices() {
+   CreateContentDevicesLocked();
+ }
+ 
++void DeviceManagerDx::CreateContentDevicesWhenNeeded() {
++  MutexAutoLock lock(mDeviceLock);
++  mCreateContentDevicesWhenNeeded = true;
++}
++
+ void DeviceManagerDx::CreateContentDevicesLocked() {
+   MOZ_ASSERT(gfxConfig::IsEnabled(Feature::D3D11_COMPOSITING));
+ 
+@@ -866,7 +917,12 @@ bool DeviceManagerDx::CreateCompositorDeviceHelper(
+ 
+   HRESULT hr;
+   RefPtr<ID3D11Device> device;
+-  if (!CreateDevice(aAdapter, D3D_DRIVER_TYPE_UNKNOWN, flags, hr, device)) {
++  if (mEarlyDevice && mEarlyAdapter == aAdapter &&
++      flags == kCompositorDeviceFlags) {
++    hr = S_OK;
++    device = std::move(mEarlyDevice);
++  } else if (!CreateDevice(aAdapter, D3D_DRIVER_TYPE_UNKNOWN, flags, hr,
++                           device)) {
+     if (!aAttemptVideoSupport) {
+       gfxCriticalError() << "Crash during D3D11 device creation";
+       aD3d11.SetFailed(FeatureStatus::CrashedInHandler,
+@@ -1481,6 +1537,11 @@ RefPtr<ID3D11Device> DeviceManagerDx::GetImageDevice() {
+     return mImageDevice;
+   }
+ 
++  if (mCreateContentDevicesWhenNeeded) {
++    mCreateContentDevicesWhenNeeded = false;
++    CreateContentDevicesLocked();
++  }
++
+   RefPtr<ID3D11Device> device = mContentDevice;
+   if (!device) {
+     device = mCompositorDevice;
+@@ -1515,6 +1576,9 @@ RefPtr<ID3D11Device> DeviceManagerDx::GetVRDevice() {
+ 
+ RefPtr<ID3D11Device> DeviceManagerDx::GetCanvasDevice() {
+   MutexAutoLock lock(mDeviceLock);
++  // TyTon: opened when a page first draws a video into a canvas. The graphics
++  // driver keeps memory for every open device, used or not.
++  CreateCanvasDeviceLocked();
+   return mCanvasDevice;
+ }
+ 
+diff --git a/gfx/thebes/DeviceManagerDx.h b/gfx/thebes/DeviceManagerDx.h
+index 0b907967c8..31a578ef28 100644
+--- a/gfx/thebes/DeviceManagerDx.h
++++ b/gfx/thebes/DeviceManagerDx.h
+@@ -112,8 +112,14 @@ class DeviceManagerDx final {
+   // Check if the current adapter supports hardware stretching
+   void CheckHardwareStretchingSupport(HwStretchingSupport& aRv);
+ 
++  // TyTon: makes the compositor's device on another thread, before anybody asks
++  // for it. Loading the graphics driver takes 40 ms, and the window waits for it.
++  void CreateCompositorDeviceEarly();
++
+   bool CreateCompositorDevices();
+   void CreateContentDevices();
++  // TyTon: leaves it to GetImageDevice.
++  void CreateContentDevicesWhenNeeded();
+   void CreateDirectCompositionDevice();
+   bool CreateCanvasDevice();
+ 
+@@ -219,8 +225,11 @@ class DeviceManagerDx final {
+   nsTArray<D3D_FEATURE_LEVEL> mFeatureLevels MOZ_GUARDED_BY(mDeviceLock);
+   RefPtr<IDXGIAdapter1> mAdapter MOZ_GUARDED_BY(mDeviceLock);
+   RefPtr<IDXGIFactory1> mFactory MOZ_GUARDED_BY(mDeviceLock);
++  RefPtr<IDXGIAdapter1> mEarlyAdapter MOZ_GUARDED_BY(mDeviceLock);
++  RefPtr<ID3D11Device> mEarlyDevice MOZ_GUARDED_BY(mDeviceLock);
+   RefPtr<ID3D11Device> mCompositorDevice MOZ_GUARDED_BY(mDeviceLock);
+   RefPtr<ID3D11Device> mContentDevice MOZ_GUARDED_BY(mDeviceLock);
++  bool mCreateContentDevicesWhenNeeded MOZ_GUARDED_BY(mDeviceLock) = false;
+   RefPtr<ID3D11Device> mCanvasDevice MOZ_GUARDED_BY(mDeviceLock);
+   RefPtr<ID3D11Device> mImageDevice MOZ_GUARDED_BY(mDeviceLock);
+   RefPtr<ID3D11Device> mVRDevice MOZ_GUARDED_BY(mDeviceLock);
+diff --git a/gfx/thebes/gfxDWriteFontList.cpp b/gfx/thebes/gfxDWriteFontList.cpp
+index 477d733416..8b6c7c66eb 100644
+--- a/gfx/thebes/gfxDWriteFontList.cpp
++++ b/gfx/thebes/gfxDWriteFontList.cpp
+@@ -1000,6 +1000,25 @@ size_t gfxDWriteFontEntry::ComputedSizeOfExcludingThis(
+ gfxDWriteFontList::gfxDWriteFontList() : mForceGDIClassicMaxFontSize(0.0) {
+   CheckFamilyList(kBaseFonts);
+   CheckFamilyList(kLangPackFonts);
++  ReadSettings();
++}
++
++void gfxDWriteFontList::ReadSettings() {
++  MOZ_ASSERT(NS_IsMainThread());
++  mForceGDIClassicMaxFontSize = Preferences::GetInt(
++      "gfx.font_rendering.cleartype_params.force_gdi_classic_max_size",
++      mForceGDIClassicMaxFontSize);
++  if (!XRE_IsParentProcess()) {
++    return;  // Its list is the parent's.
++  }
++  mForceGDIClassicFamilies.Truncate();
++  Preferences::GetCString(
++      "gfx.font_rendering.cleartype_params.force_gdi_classic_for_families",
++      mForceGDIClassicFamilies);
++  nsAutoCString locale;
++  OSPreferences::GetInstance()->GetSystemLocale(locale);
++  ToLowerCase(locale);
++  CopyUTF8toUTF16(locale, mSystemLocale);
+ }
+ 
+ // bug 602792 - CJK systems default to large CJK fonts which cause excessive
+@@ -1016,6 +1035,12 @@ FontFamily gfxDWriteFontList::GetDefaultFontForPlatform(
+     return ff;
+   }
+ 
++  // TyTon: only the main thread may ask for the system's font. This is for the
++  // list's last resort, for which the first font does as well.
++  if (!NS_IsMainThread()) {
++    return ff;
++  }
++
+   // otherwise, use local default
+   gfxFontStyle fontStyle;
+   nsAutoString systemFontName;
+@@ -1280,10 +1305,7 @@ void gfxDWriteFontList::AppendFamiliesFromCollection(
+     return true;
+   };
+ 
+-  nsAutoCString locale;
+-  OSPreferences::GetInstance()->GetSystemLocale(locale);
+-  ToLowerCase(locale);
+-  NS_ConvertUTF8toUTF16 loc16(locale);
++  const nsString& loc16 = mSystemLocale;
+ 
+   for (unsigned i = 0; i < aCollection->GetFontFamilyCount(); ++i) {
+     RefPtr<IDWriteFontFamily> family;
+@@ -1651,15 +1673,17 @@ void gfxDWriteFontList::ReadFaceNamesForFamily(
+ enum DWriteInitError { errSystemFontCollection = 2, errNoFonts = 3 };
+ 
+ void gfxDWriteFontList::InitSharedFontListForPlatform() {
+-  mForceGDIClassicMaxFontSize = Preferences::GetInt(
+-      "gfx.font_rendering.cleartype_params.force_gdi_classic_max_size",
+-      mForceGDIClassicMaxFontSize);
++  if (NS_IsMainThread()) {
++    ReadSettings();
++  }
+ 
+   mSubstitutions.Clear();
+   mHardcodedSubstitutions.Clear();
+   mNonExistingFonts.Clear();
+ 
+-  mSystemFonts = Factory::GetDWriteSystemFonts(true);
++  // TyTon: a new content process has just read them, see ContentProcess::Init.
++  const bool update = XRE_IsParentProcess() || mSystemFonts;
++  mSystemFonts = Factory::GetDWriteSystemFonts(update);
+   if (!mSystemFonts) {
+     NS_ERROR("GetSystemFontCollection failed!");
+     glean::fontlist::dwritefont_init_problem.AccumulateSingleSample(
+@@ -1684,19 +1708,13 @@ void gfxDWriteFontList::InitSharedFontListForPlatform() {
+ #endif
+ 
+   if (XRE_IsParentProcess()) {
+-    nsAutoCString classicFamilies;
+     AutoTArray<nsCString, 16> forceClassicFams;
+-    nsresult rv = Preferences::GetCString(
+-        "gfx.font_rendering.cleartype_params.force_gdi_classic_for_families",
+-        classicFamilies);
+-    if (NS_SUCCEEDED(rv)) {
+-      for (auto name :
+-           nsCCharSeparatedTokenizer(classicFamilies, ',').ToRange()) {
+-        BuildKeyNameFromFontName(name);
+-        forceClassicFams.AppendElement(name);
+-      }
+-      forceClassicFams.Sort();
++    for (auto name :
++         nsCCharSeparatedTokenizer(mForceGDIClassicFamilies, ',').ToRange()) {
++      BuildKeyNameFromFontName(name);
++      forceClassicFams.AppendElement(name);
+     }
++    forceClassicFams.Sort();
+     nsTArray<fontlist::Family::InitData> families;
+     AppendFamiliesFromCollection(mSystemFonts, families, &forceClassicFams);
+ #ifdef MOZ_BUNDLED_FONTS
+diff --git a/gfx/thebes/gfxDWriteFontList.h b/gfx/thebes/gfxDWriteFontList.h
+index ca5fcf129c..3b0afe0211 100644
+--- a/gfx/thebes/gfxDWriteFontList.h
++++ b/gfx/thebes/gfxDWriteFontList.h
+@@ -493,6 +493,12 @@ class gfxDWriteFontList final : public gfxPlatformFontList {
+ 
+   virtual already_AddRefed<FontInfoData> CreateFontInfoData();
+ 
++  // TyTon: what the list needs from preferences and the system's language. Only
++  // the main thread may ask for them, but the list can be made on another one.
++  void ReadSettings();
++  nsCString mForceGDIClassicFamilies;
++  nsString mSystemLocale;
++
+   gfxFloat mForceGDIClassicMaxFontSize;
+ 
+   RefPtr<DWriteFontFallbackRenderer> mFallbackRenderer;
+diff --git a/gfx/thebes/gfxPlatform.cpp b/gfx/thebes/gfxPlatform.cpp
+index 8d83cab8f9..628a94e28a 100644
+--- a/gfx/thebes/gfxPlatform.cpp
++++ b/gfx/thebes/gfxPlatform.cpp
+@@ -1062,6 +1062,10 @@ void gfxPlatform::Init() {
+   if (obs) {
+     obs->NotifyObservers(nullptr, "gfx-features-ready", nullptr);
+   }
++
++  if (gfxConfig::IsEnabled(Feature::GPU_PROCESS)) {
++    GPUProcessManager::Get()->InitGPUProcessEarly();
++  }
+ }
+ 
+ void gfxPlatform::InitMemoryReportersForGPUProcess() {
+diff --git a/gfx/thebes/gfxPlatformFontList.cpp b/gfx/thebes/gfxPlatformFontList.cpp
+index ccf9705d6d..5972925ca7 100644
+--- a/gfx/thebes/gfxPlatformFontList.cpp
++++ b/gfx/thebes/gfxPlatformFontList.cpp
+@@ -13,6 +13,7 @@
+ #include "gfxUserFontSet.h"
+ #include "mozilla/AppShutdown.h"
+ #include "mozilla/BinarySearch.h"
++#include "mozilla/ClearOnShutdown.h"
+ #include "mozilla/Likely.h"
+ #include "mozilla/Logging.h"
+ #include "mozilla/MemoryReporting.h"
+@@ -21,6 +22,7 @@
+ #include "mozilla/StaticPrefs_gfx.h"
+ #include "mozilla/StaticPrefs_layout.h"
+ #include "mozilla/StaticPrefs_mathml.h"
++#include "mozilla/StaticPtr.h"
+ #include "mozilla/TextUtils.h"
+ #include "mozilla/TimeStamp.h"
+ #include "mozilla/dom/BlobImpl.h"
+@@ -274,8 +276,20 @@ gfxPlatformFontList::MemoryReporter::CollectReports(
+ }
+ 
+ PRThread* gfxPlatformFontList::sInitFontListThread = nullptr;
++// Settled by that thread when it is done.
++static StaticRefPtr<GenericNonExclusivePromise::Private> sWhenReady;
++
++/* static */
++RefPtr<GenericNonExclusivePromise> gfxPlatformFontList::WhenReady() {
++  MOZ_ASSERT(NS_IsMainThread());
++  if (sInitFontListThread && sWhenReady) {
++    return RefPtr<GenericNonExclusivePromise>(sWhenReady.get());
++  }
++  return GenericNonExclusivePromise::CreateAndResolve(true, __func__);
++}
+ 
+ static void InitFontListCallback(void* aFontList) {
++  RefPtr<GenericNonExclusivePromise::Private> whenReady = sWhenReady.get();
+   AUTO_PROFILER_REGISTER_THREAD("InitFontList");
+   PR_SetCurrentThreadName("InitFontList");
+ 
+@@ -289,6 +303,7 @@ static void InitFontListCallback(void* aFontList) {
+   if (!static_cast<gfxPlatformFontList*>(aFontList)->InitFontList()) {
+     gfxPlatformFontList::Shutdown();
+   }
++  whenReady->Resolve(true, __func__);
+ }
+ 
+ /* static */
+@@ -300,6 +315,8 @@ bool gfxPlatformFontList::Initialize(gfxPlatformFontList* aList) {
+     // We call nsRFPService::CalculateFontLocaleAllowlist so that it reads
+     // intl.accept_languages while we are still on the main thread.
+     nsRFPService::CalculateFontLocaleAllowlist();
++    sWhenReady = new GenericNonExclusivePromise::Private(__func__);
++    ClearOnShutdown(&sWhenReady);
+     sInitFontListThread = PR_CreateThread(
+         PR_USER_THREAD, InitFontListCallback, aList, PR_PRIORITY_NORMAL,
+         PR_GLOBAL_THREAD, PR_JOINABLE_THREAD, 0);
+diff --git a/gfx/thebes/gfxPlatformFontList.h b/gfx/thebes/gfxPlatformFontList.h
+index 80fc7968c7..e1a2fda67f 100644
+--- a/gfx/thebes/gfxPlatformFontList.h
++++ b/gfx/thebes/gfxPlatformFontList.h
+@@ -16,6 +16,7 @@
+ #include "mozilla/EnumeratedArray.h"
+ #include "mozilla/FontPropertyTypes.h"
+ #include "mozilla/MemoryReporting.h"
++#include "mozilla/MozPromise.h"
+ #include "mozilla/RangedArray.h"
+ #include "mozilla/RecursiveMutex.h"
+ #include "mozilla/ipc/SharedMemoryHandle.h"
+@@ -289,6 +290,11 @@ class gfxPlatformFontList : public gfxFontInfoLoader {
+ 
+   static bool Initialize(gfxPlatformFontList* aList);
+ 
++  // TyTon: settled when the thread that makes the list is done, at once if there
++  // is none. For those who can wait without keeping the main thread as
++  // PlatformFontList() does.
++  static RefPtr<mozilla::GenericNonExclusivePromise> WhenReady();
++
+   static void Shutdown() {
+     // Ensure any font-list initialization thread is finished before we delete
+     // the platform fontlist singleton, which that thread may try to use.
+diff --git a/gfx/webrender_bindings/RenderThread.cpp b/gfx/webrender_bindings/RenderThread.cpp
+index dcceb6488c..464a78fb6b 100644
+--- a/gfx/webrender_bindings/RenderThread.cpp
++++ b/gfx/webrender_bindings/RenderThread.cpp
+@@ -43,7 +43,8 @@
+ #  include "mozilla/webrender/DCLayerTree.h"
+ #  include "mozilla/widget/WinCompositorWindowThread.h"
+ // #  include "nsWindowsHelpers.h"
+-// #  include <d3d11.h>
++#  include <d3d11.h>
++#  include <dxgi1_3.h>
+ #endif
+ 
+ #ifdef MOZ_WIDGET_ANDROID
+@@ -911,6 +912,10 @@ void RenderThread::UpdateAndRender(
+     latestFrameId = renderer->UpdateAndRender(aReadbackSize, aReadbackFormat,
+                                               aReadbackBuffer, aNeedsYFlip,
+                                               aParams, aStats);
++    mFramesDrawn++;
++    if (!mLooksWhetherStill) {
++      LookWhetherStill(mHasTrimmed ? 30 : 3);
++    }
+   } else {
+     renderer->Update();
+   }
+@@ -962,6 +967,41 @@ void RenderThread::UpdateAndRender(
+                                       std::move(readFence));
+ }
+ 
++void RenderThread::LookWhetherStill(uint32_t aSeconds) {
++  mLooksWhetherStill = true;
++  mThread->DelayedDispatch(
++      NS_NewRunnableFunction(
++          "RenderThread::LookWhetherStill",
++          [aSeconds, before = mFramesDrawn] {
++            RenderThread* self = RenderThread::Get();
++            if (!self || self->HasShutdown()) {
++              return;
++            }
++            // A blinking cursor takes two frames a second.
++            if (self->mFramesDrawn - before > 3 * aSeconds) {
++              self->LookWhetherStill(3);
++              return;
++            }
++            self->mLooksWhetherStill = false;
++            self->Trim();
++          }),
++      aSeconds * 1000);
++}
++
++void RenderThread::Trim() {
++  LOG("RenderThread::Trim()");
++  mHasTrimmed = true;
++#ifdef XP_WIN
++  RefPtr<ID3D11Device> device =
++      gfx::DeviceManagerDx::Get()->GetCompositorDevice();
++  RefPtr<IDXGIDevice3> dxgiDevice;
++  if (device && SUCCEEDED(device->QueryInterface(
++                    (IDXGIDevice3**)getter_AddRefs(dxgiDevice)))) {
++    dxgiDevice->Trim();
++  }
++#endif
++}
++
+ void RenderThread::Pause(wr::WindowId aWindowId) {
+   MOZ_RELEASE_ASSERT(IsInRenderThread());
+   LOG("RenderThread::Pause() aWindowId %" PRIx64 "", AsUint64(aWindowId));
+diff --git a/gfx/webrender_bindings/RenderThread.h b/gfx/webrender_bindings/RenderThread.h
+index 192ce43e6c..44abcedf7f 100644
+--- a/gfx/webrender_bindings/RenderThread.h
++++ b/gfx/webrender_bindings/RenderThread.h
+@@ -486,6 +486,14 @@ class RenderThread final {
+ 
+   void CreateSingletonGL(nsACString& aError);
+ 
++  // TyTon: graphics drivers keep the buffers that they used for drawing. Once
++  // the drawing has stopped, they get asked to free them.
++  void LookWhetherStill(uint32_t aSeconds);
++  void Trim();
++  uint32_t mFramesDrawn = 0;
++  bool mLooksWhetherStill = false;
++  bool mHasTrimmed = false;
++
+   void DestroyExternalImages(const std::vector<wr::ExternalImageId>&& aIds);
+ 
+   struct WindowInfo;
+diff --git a/layout/style/res/ua.css b/layout/style/res/ua.css
+index 01dd7bd131..ca6cdc3357 100644
+--- a/layout/style/res/ua.css
++++ b/layout/style/res/ua.css
+@@ -558,3 +558,12 @@ parsererror|sourcetext {
+     display: none !important;
+   }
+ }
++
++/* What TyTon's ad blocker hides (tyton/shield), by two states that are free on these elements:
++   what a rule finds, and the box of a blocked picture or frame. A picture shows again when it
++   gets a source that isn't blocked. */
++:-moz-styleeditor-transitioning:not(:root),
++:is(html|iframe, html|embed, html|object):-moz-autofill-preview,
++html|img:-moz-autofill-preview:-moz-broken {
++  display: none !important;
++}
+diff --git a/modules/libpref/init/StaticPrefList.yaml b/modules/libpref/init/StaticPrefList.yaml
+index 78cadd5a68..8169fc0ecb 100644
+--- a/modules/libpref/init/StaticPrefList.yaml
++++ b/modules/libpref/init/StaticPrefList.yaml
+@@ -8036,7 +8036,7 @@
+ 
+ - name: gfx.font-list-omt.enabled
+   type: bool
+-#if defined(XP_MACOSX)
++#if defined(XP_MACOSX) || defined(XP_WIN)
+   value: true
+ #else
+   value: false
+diff --git a/netwerk/protocol/http/nsHttpChannel.cpp b/netwerk/protocol/http/nsHttpChannel.cpp
+index 52d213224f..d2be2b5a57 100644
+--- a/netwerk/protocol/http/nsHttpChannel.cpp
++++ b/netwerk/protocol/http/nsHttpChannel.cpp
+@@ -73,6 +73,7 @@
+ #include "mozilla/net/TRRService.h"
+ #include "mozilla/net/URLPatternGlue.h"
+ #include "mozilla/net/urlpattern_glue.h"
++#include "mozilla/tyton/Shield.h"
+ #include "netCore.h"
+ #include "nsCOMPtr.h"
+ #include "nsCORSListenerProxy.h"
+@@ -8033,35 +8034,14 @@ void nsHttpChannel::AsyncOpenFinal(TimeStamp aTimeStamp) {
+   // just once and early, AsyncOpen is the best place.
+   StoreCustomAuthHeader(mRequestHead.HasHeader(nsHttp::Authorization));
+ 
+-  bool willCallback = false;
+-  // We are about to do an async lookup to check if the URI is a tracker. If
+-  // yes, this channel will be canceled by channel classifier.  Chances are the
+-  // lookup is not needed so CheckIsTrackerWithLocalTable() will return an
+-  // error and then we can MaybeResolveProxyAndBeginConnect() right away.
+-  // We skip the check in case this is an internal redirected channel
+-  if (NS_ShouldClassifyChannel(this, ClassifyType::ETP)) {
+-    RefPtr<nsHttpChannel> self = this;
+-    willCallback = NS_SUCCEEDED(
+-        AsyncUrlChannelClassifier::CheckChannel(this, [self]() -> void {
+-          nsCOMPtr<nsIURI> uri;
+-          self->GetURI(getter_AddRefs(uri));
+-          MOZ_ASSERT(uri);
+-
+-          // Finish the AntiTracking Heuristic before
+-          // MaybeResolveProxyAndBeginConnect().
+-          FinishAntiTrackingRedirectHeuristic(self, uri);
+-
+-          self->MaybeResolveProxyAndBeginConnect();
+-        }));
+-  }
++  // TyTon's ad blocker decides whether the request goes out.
++  tyton::Shield::Check(this, [self = RefPtr{this}]() {
++    // Finish the AntiTracking Heuristic before
++    // MaybeResolveProxyAndBeginConnect().
++    FinishAntiTrackingRedirectHeuristic(self, self->mURI);
+ 
+-  if (!willCallback) {
+-    // We can do MaybeResolveProxyAndBeginConnect immediately if
+-    // CheckIsTrackerWithLocalTable is failed. Note that we don't need to
+-    // handle the failure because BeginConnect() will return synchronously and
+-    // the caller will be responsible for handling it.
+-    MaybeResolveProxyAndBeginConnect();
+-  }
++    self->MaybeResolveProxyAndBeginConnect();
++  });
+ }
+ 
+ void nsHttpChannel::MaybeResolveProxyAndBeginConnect() {
+@@ -12566,13 +12546,18 @@ NS_IMPL_ISUPPORTS(CopyNonDefaultHeaderVisitor, nsIHttpHeaderVisitor)
+ 
+ }  // anonymous namespace
+ 
+-nsresult nsHttpChannel::RedirectToInterceptedChannel() {
++nsresult nsHttpChannel::RedirectToInterceptedChannel(
++    const nsHttpResponseHead* aHead, nsIInputStream* aBody) {
+   nsCOMPtr<nsINetworkInterceptController> controller;
+   GetCallback(controller);
+ 
+   RefPtr<InterceptedHttpChannel> intercepted =
+-      InterceptedHttpChannel::CreateForInterception(
+-          mChannelCreationTime, mChannelCreationTimestamp, mAsyncOpenTime);
++      aHead ? InterceptedHttpChannel::CreateForSynthesis(
++                  aHead, aBody, nullptr, mChannelCreationTime,
++                  mChannelCreationTimestamp, mAsyncOpenTime)
++            : InterceptedHttpChannel::CreateForInterception(
++                  mChannelCreationTime, mChannelCreationTimestamp,
++                  mAsyncOpenTime);
+ 
+   nsCOMPtr<nsILoadInfo> redirectLoadInfo =
+       CloneLoadInfoForRedirect(mURI, nsIChannelEventSink::REDIRECT_INTERNAL);
+diff --git a/netwerk/protocol/http/nsHttpChannel.h b/netwerk/protocol/http/nsHttpChannel.h
+index 55e0f95abc..45e36d40bf 100644
+--- a/netwerk/protocol/http/nsHttpChannel.h
++++ b/netwerk/protocol/http/nsHttpChannel.h
+@@ -583,8 +583,10 @@ class nsHttpChannel final : public HttpBaseChannel,
+   already_AddRefed<nsChannelClassifier> GetOrCreateChannelClassifier();
+ 
+   // Start an internal redirect to a new InterceptedHttpChannel which will
+-  // resolve in firing a ServiceWorker FetchEvent.
+-  [[nodiscard]] nsresult RedirectToInterceptedChannel();
++  // resolve in firing a ServiceWorker FetchEvent, or in the given response.
++  [[nodiscard]] nsresult RedirectToInterceptedChannel(
++      const nsHttpResponseHead* aHead = nullptr,
++      nsIInputStream* aBody = nullptr);
+ 
+   // Start an internal redirect to a new channel for auth retry
+   [[nodiscard]] nsresult RedirectToNewChannelForAuthRetry();
+diff --git a/security/sandbox/win/src/sandboxbroker/sandboxBroker.cpp b/security/sandbox/win/src/sandboxbroker/sandboxBroker.cpp
+index 456e57ac51..a5688c955b 100644
+--- a/security/sandbox/win/src/sandboxbroker/sandboxBroker.cpp
++++ b/security/sandbox/win/src/sandboxbroker/sandboxBroker.cpp
+@@ -1018,6 +1018,25 @@ void AddShaderCachesToPolicy(sandboxing::SizeTrackingConfig* aConfig,
+     return;
+   }
+ 
++  // TyTon: without its cache, AMD's driver compiles the same shaders again at
++  // every start, while the window waits for its first picture.
++  if (aSandboxLevel >= 2 && vendorID == widget::GfxDriverInfo::GetDeviceVendor(
++                                            widget::DeviceVendor::ATI)) {
++    AddCachedWindowsDirRule(aConfig, sandbox::FileSemantics::kAllowAny,
++                            FOLDERID_LocalAppDataLow,
++                            u"\\AMD\\DxCache\\*"_ns);
++    AddCachedWindowsDirRule(aConfig, sandbox::FileSemantics::kAllowQuery,
++                            FOLDERID_LocalAppDataLow, u"\\AMD\\DxCache"_ns);
++    AddCachedWindowsDirRule(aConfig, sandbox::FileSemantics::kAllowQuery,
++                            FOLDERID_LocalAppDataLow, u"\\AMD"_ns);
++    AddCachedWindowsDirRule(aConfig, sandbox::FileSemantics::kAllowQuery,
++                            FOLDERID_LocalAppDataLow);
++    if (sLocalAppDataLowParentDir) {
++      AddCachedDirRule(aConfig, sandbox::FileSemantics::kAllowQuery,
++                       sLocalAppDataLowParentDir);
++    }
++  }
++
+   if (aSandboxLevel >= 2 && vendorID == widget::GfxDriverInfo::GetDeviceVendor(
+                                             widget::DeviceVendor::Intel)) {
+     // Add rules to allow Intel's shader cache.
+diff --git a/services/settings/dumps/gen_last_modified.py b/services/settings/dumps/gen_last_modified.py
+index d16eaa01e3..f95c55a99d 100644
+--- a/services/settings/dumps/gen_last_modified.py
++++ b/services/settings/dumps/gen_last_modified.py
+@@ -55,6 +55,7 @@ def main(output):
+         "mobile/ios",
+         "comm/mail",
+         "comm/suite",
++        "tyton",
+     ), (
+         "Cannot determine location of Remote Settings "
+         f"dumps for platform {buildconfig.substs['MOZ_BUILD_APP']}"
+@@ -70,7 +71,7 @@ def main(output):
+     elif buildconfig.substs["MOZ_BUILD_APP"] == "comm/mail":
+         dumps_locations += ["services/settings/dumps/"]
+         dumps_locations += ["comm/mail/app/settings/dumps/"]
+-    elif buildconfig.substs["MOZ_BUILD_APP"] == "comm/suite":
++    elif buildconfig.substs["MOZ_BUILD_APP"] in ("comm/suite", "tyton"):
+         dumps_locations += ["services/settings/dumps/"]
+ 
+     remotesettings_dumps = {}
+diff --git a/toolkit/components/antitracking/moz.build b/toolkit/components/antitracking/moz.build
+index fa5becdaf9..2f60b0cfaf 100644
+--- a/toolkit/components/antitracking/moz.build
++++ b/toolkit/components/antitracking/moz.build
+@@ -25,9 +25,10 @@ XPIDL_SOURCES += [
+ 
+ XPIDL_MODULE = "toolkit_antitracking"
+ 
+-EXTRA_COMPONENTS += [
+-    "antitracking.manifest",
+-]
++if CONFIG["MOZ_BUILD_APP"] != "tyton":
++    EXTRA_COMPONENTS += [
++        "antitracking.manifest",
++    ]
+ 
+ MOZ_SRC_FILES += [
+     "ContentBlockingAllowList.sys.mjs",
+diff --git a/toolkit/components/content-classifier/etp_engine/src/data_format/mod.rs b/toolkit/components/content-classifier/etp_engine/src/data_format/mod.rs
+index ccbd224dc0..0f9e6adce2 100644
+--- a/toolkit/components/content-classifier/etp_engine/src/data_format/mod.rs
++++ b/toolkit/components/content-classifier/etp_engine/src/data_format/mod.rs
+@@ -24,7 +24,7 @@ const ADBLOCK_RUST_DAT_MAGIC: [u8; 4] = [0xd1, 0xd9, 0x3a, 0xaf];
+ const ADBLOCK_RUST_DAT_VERSION: u8 = 3;
+ 
+ /// The total length of the header prefix (magic + version + seahash)
+-const HEADER_PREFIX_LENGTH: usize = 4 + 1 + 8;
++pub(crate) const HEADER_PREFIX_LENGTH: usize = 4 + 1 + 8;
+ 
+ #[derive(Debug, PartialEq)]
+ pub enum DeserializationError {
+diff --git a/toolkit/components/content-classifier/etp_engine/src/engine.rs b/toolkit/components/content-classifier/etp_engine/src/engine.rs
+index 379f0d2b9d..f563a2845c 100644
+--- a/toolkit/components/content-classifier/etp_engine/src/engine.rs
++++ b/toolkit/components/content-classifier/etp_engine/src/engine.rs
+@@ -7,7 +7,9 @@
+ use crate::blocker::{Blocker, BlockerResult};
+ use crate::cosmetic_filter_cache::{CosmeticFilterCache, UrlSpecificResources};
+ use crate::cosmetic_filter_cache_builder::CosmeticFilterCacheBuilder;
+-use crate::data_format::{deserialize_dat_file, serialize_dat_file, DeserializationError};
++use crate::data_format::{
++    deserialize_dat_file, serialize_dat_file, DeserializationError, HEADER_PREFIX_LENGTH,
++};
+ use crate::filters::cosmetic::CosmeticFilter;
+ use crate::filters::fb_builder::EngineFlatBuilder;
+ use crate::filters::fb_network_builder::NetworkRulesBuilder;
+@@ -340,11 +342,36 @@ impl Engine {
+     /// no guarantee that later versions of the format will be deserializable across minor versions
+     /// of adblock-rust; the format is provided only as a caching optimization.
+     pub fn deserialize(&mut self, serialized: &[u8]) -> Result<(), DeserializationError> {
+-        let current_tags = self.blocker.tags_enabled();
+-
+         let data = deserialize_dat_file(serialized)?;
+         let memory = VerifiedFlatbufferMemory::from_raw(data)
+             .map_err(DeserializationError::FlatBufferParsingError)?;
++        self.use_memory(memory);
++        Ok(())
++    }
++
++    /// How many bytes `serialize` puts in front of the actual data.
++    pub const SERIALIZED_HEADER_LENGTH: usize = HEADER_PREFIX_LENGTH;
++
++    /// Like `deserialize`, but the data stays where it is, for example in a file that is mapped
++    /// into memory. `start` is where the serialized engine begins in `owner`. Its actual data,
++    /// after the header, has to be aligned to 8 bytes.
++    ///
++    /// # Safety
++    /// `owner` has to give the same bytes every time.
++    pub unsafe fn deserialize_in_place(
++        &mut self,
++        owner: Box<dyn AsRef<[u8]> + Send + Sync>,
++        start: usize,
++    ) -> Result<(), DeserializationError> {
++        let serialized = (*owner).as_ref().get(start..);
++        deserialize_dat_file(serialized.ok_or(DeserializationError::BadHeader)?)?;
++        let memory = VerifiedFlatbufferMemory::in_place(owner, start + HEADER_PREFIX_LENGTH)?;
++        self.use_memory(memory);
++        Ok(())
++    }
++
++    fn use_memory(&mut self, memory: VerifiedFlatbufferMemory) {
++        let current_tags = self.blocker.tags_enabled();
+ 
+         let context = FilterDataContext::new(memory);
+         self.filter_data_context = context;
+@@ -355,7 +382,6 @@ impl Engine {
+         self.cosmetic_cache = CosmeticFilterCache::from_context(FilterDataContextRef::clone(
+             &self.filter_data_context,
+         ));
+-        Ok(())
+     }
+ }
+ 
+diff --git a/toolkit/components/content-classifier/etp_engine/src/flatbuffers/unsafe_tools.rs b/toolkit/components/content-classifier/etp_engine/src/flatbuffers/unsafe_tools.rs
+index d6994838da..14d8996d1e 100644
+--- a/toolkit/components/content-classifier/etp_engine/src/flatbuffers/unsafe_tools.rs
++++ b/toolkit/components/content-classifier/etp_engine/src/flatbuffers/unsafe_tools.rs
+@@ -4,6 +4,7 @@
+ 
+ //! Unsafe utility functions for working with flatbuffers and other low-level operations.
+ 
++use crate::data_format::DeserializationError;
+ use crate::filters::flatbuffer_generated::fb;
+ 
+ // Minimum alignment for the beginning of the flatbuffer data.
+@@ -44,14 +45,37 @@ pub fn fb_vector_to_slice<T>(vector: flatbuffers::Vector<'_, T>) -> &[T] {
+ //    This is necessary for fb_vector_to_slice.
+ pub(crate) struct VerifiedFlatbufferMemory {
+     // The buffer containing the flatbuffer data.
+-    raw_data: Vec<u8>,
++    raw_data: RawData,
+ 
+     // The offset of the data in the buffer.
+     // Must be aligned to MIN_ALIGNMENT bytes.
+     start: usize,
+ }
+ 
++enum RawData {
++    Own(Vec<u8>),
++    // Data that stays where it is, for example in a file that is mapped into memory.
++    InPlace(Box<dyn AsRef<[u8]> + Send + Sync>),
++}
++
+ impl VerifiedFlatbufferMemory {
++    /// # Safety
++    /// `raw_data` has to give the same bytes every time.
++    pub(crate) unsafe fn in_place(
++        raw_data: Box<dyn AsRef<[u8]> + Send + Sync>,
++        start: usize,
++    ) -> Result<Self, DeserializationError> {
++        let memory = Self {
++            raw_data: RawData::InPlace(raw_data),
++            start,
++        };
++        if !(memory.data().as_ptr() as usize).is_multiple_of(MIN_ALIGNMENT) {
++            return Err(DeserializationError::ValidationError);
++        }
++        fb::root_as_engine(memory.data()).map_err(DeserializationError::FlatBufferParsingError)?;
++        Ok(memory)
++    }
++
+     pub(crate) fn from_raw(data: &[u8]) -> Result<Self, flatbuffers::InvalidFlatbuffer> {
+         let memory = Self::from_slice(data);
+ 
+@@ -86,7 +110,7 @@ impl VerifiedFlatbufferMemory {
+         assert!((vec.as_ptr() as usize + start).is_multiple_of(MIN_ALIGNMENT));
+ 
+         let memory = Self {
+-            raw_data: vec,
++            raw_data: RawData::Own(vec),
+             start,
+         };
+         assert!((memory.data().as_ptr() as usize).is_multiple_of(MIN_ALIGNMENT));
+@@ -98,13 +122,20 @@ impl VerifiedFlatbufferMemory {
+     }
+ 
+     pub fn data(&self) -> &[u8] {
+-        &self.raw_data[self.start..]
++        let raw_data = match &self.raw_data {
++            RawData::Own(vec) => vec.as_slice(),
++            RawData::InPlace(data) => (**data).as_ref(),
++        };
++        &raw_data[self.start..]
+     }
+ 
+     // `data()` starts past the alignment padding, so it is an interior pointer.
+     // Measuring the heap needs the allocation itself.
+     #[cfg(feature = "malloc-size-of")]
+-    pub(crate) fn backing_vec(&self) -> &Vec<u8> {
+-        &self.raw_data
++    pub(crate) fn backing_vec(&self) -> Option<&Vec<u8>> {
++        match &self.raw_data {
++            RawData::Own(vec) => Some(vec),
++            RawData::InPlace(_) => None,
++        }
+     }
+ }
+diff --git a/toolkit/components/content-classifier/etp_engine/src/malloc_size_of_impls.rs b/toolkit/components/content-classifier/etp_engine/src/malloc_size_of_impls.rs
+index 2d425d6ddd..c351381e1b 100644
+--- a/toolkit/components/content-classifier/etp_engine/src/malloc_size_of_impls.rs
++++ b/toolkit/components/content-classifier/etp_engine/src/malloc_size_of_impls.rs
+@@ -121,6 +121,6 @@ impl MallocSizeOf for VerifiedFlatbufferMemory {
+         // allocation. `data()` sits past the alignment padding, so measuring it
+         // would go through the enclosing-size-of function and report 0 on
+         // builds without jemalloc.
+-        self.backing_vec().shallow_size_of(ops)
++        self.backing_vec().map_or(0, |vec| vec.shallow_size_of(ops))
+     }
+ }
+diff --git a/toolkit/components/glean/api/src/ipc.rs b/toolkit/components/glean/api/src/ipc.rs
+index ce56981f9f..6ee807965b 100644
+--- a/toolkit/components/glean/api/src/ipc.rs
++++ b/toolkit/components/glean/api/src/ipc.rs
+@@ -47,34 +47,19 @@ static PAYLOAD: Lazy<Mutex<IPCPayload>> = Lazy::new(|| Mutex::new(IPCPayload::de
+ /// Global singleton: number of times the IPC payload was accessed.
+ static PAYLOAD_ACCESS_COUNT: AtomicUsize = AtomicUsize::new(0);
+ 
+-// The maximum size of an IPC message in Firefox Desktop is 256MB.
+-// (See IPC::Channel::kMaximumMessageSize)
+-// In `IPCPayload` the largest size can be attained in the fewest accesses via events.
+-// Each event could be its own u64 id, u64 timestamp, and HashMap of ten i32 to ten 100-byte strings.
+-// That's 1056B = 8 + 8 + 10(4 + 100)
+-// In 256MB we can fit 254200 or so of these, not counting overhead.
+-// Let's take a conservative estimate of 100000 to
+-// 0) Account for overhead
+-// 1) Not be greedy
+-// 2) Allow time for the dispatch to main thread which will actually perform the flush
+-// "Why the -1?" Because fetch_add returns the value before the addition.
+-// bug 1936851 - Perhaps due to longer and more event extras, or object and text metrics,
+-//               we're hitting the size limit before hitting the watermark.
+-//               Change the watermark from 100k - 1 to 90k - 1.
+-const PAYLOAD_ACCESS_WATERMARK: usize = 90000 - 1;
++// TyTon reports nothing, so the parent process never asks for this payload.
++// Throw it away before it can grow.
++const PAYLOAD_ACCESS_WATERMARK: usize = 1000;
+ 
+ pub fn with_ipc_payload<F, R>(f: F) -> R
+ where
+     F: FnOnce(&mut IPCPayload) -> R,
+ {
++    let mut payload = PAYLOAD.lock().unwrap();
+     if PAYLOAD_ACCESS_COUNT.fetch_add(1, Ordering::SeqCst) > PAYLOAD_ACCESS_WATERMARK {
+-        // We reset this before the actual flush to keep all the logic together.
+-        // Otherwise the count reset would need to happen down in take_buf().
+-        // This may overcount (resulting in undersized payloads) which is okay.
+         PAYLOAD_ACCESS_COUNT.store(0, Ordering::SeqCst);
+-        handle_payload_filling();
++        *payload = IPCPayload::default();
+     }
+-    let mut payload = PAYLOAD.lock().unwrap();
+     f(&mut payload)
+ }
+ 
+@@ -197,21 +182,6 @@ pub fn take_buf() -> Option<Vec<u8>> {
+     })
+ }
+ 
+-#[cfg(not(feature = "with_gecko"))]
+-fn handle_payload_filling() {
+-    // Space intentionally left blank.
+-    // Without Gecko IPC to drain the buffer, there's nothing we can do.
+-}
+-
+-#[cfg(feature = "with_gecko")]
+-fn handle_payload_filling() {
+-    extern "C" {
+-        fn FOG_IPCPayloadFull();
+-    }
+-    // SAFETY NOTE: Safe because it doesn't take or return values.
+-    unsafe { FOG_IPCPayloadFull() };
+-}
+-
+ #[cfg(not(feature = "with_gecko"))]
+ pub fn is_in_automation() -> bool {
+     // Without Gecko IPC to drain the buffer, there's nothing we can do.
+diff --git a/toolkit/components/pictureinpicture/PictureInPicture.sys.mjs b/toolkit/components/pictureinpicture/PictureInPicture.sys.mjs
+index 08c6951218..4d825a3a54 100644
+--- a/toolkit/components/pictureinpicture/PictureInPicture.sys.mjs
++++ b/toolkit/components/pictureinpicture/PictureInPicture.sys.mjs
+@@ -910,6 +910,9 @@ export var PictureInPicture = {
+    */
+   setUrlbarPipIconActive(win) {
+     let pipToggle = win.document.getElementById("picture-in-picture-button");
++    if (!pipToggle) {
++      return; // TyTon has no such button
++    }
+     pipToggle.toggleAttribute("pipactive", true);
+ 
+     this.updateUrlbarHoverText(
+@@ -930,6 +933,9 @@ export var PictureInPicture = {
+       return;
+     }
+     let pipToggle = win.document.getElementById("picture-in-picture-button");
++    if (!pipToggle) {
++      return;
++    }
+     pipToggle.toggleAttribute("pipactive", false);
+ 
+     this.updateUrlbarHoverText(
+diff --git a/toolkit/components/telemetry/core/Telemetry.cpp b/toolkit/components/telemetry/core/Telemetry.cpp
+index ab764887e3..5d19e08876 100644
+--- a/toolkit/components/telemetry/core/Telemetry.cpp
++++ b/toolkit/components/telemetry/core/Telemetry.cpp
+@@ -620,7 +620,7 @@ already_AddRefed<nsITelemetry> TelemetryImpl::CreateTelemetryInstance() {
+   }
+ 
+   bool useTelemetry = false;
+-#ifndef FUZZING
++#if !defined(FUZZING) && defined(MOZ_TELEMETRY_REPORTING)
+   if (XRE_IsParentProcess() || XRE_IsContentProcess() || XRE_IsGPUProcess() ||
+       XRE_IsRDDProcess() || XRE_IsUtilityProcess()) {
+     useTelemetry = true;
+@@ -638,8 +638,8 @@ already_AddRefed<nsITelemetry> TelemetryImpl::CreateTelemetryInstance() {
+   TelemetryScalar::InitializeGlobalState(useTelemetry, useTelemetry);
+ 
+   // Only record events from the parent process.
+-  TelemetryEvent::InitializeGlobalState(XRE_IsParentProcess(),
+-                                        XRE_IsParentProcess());
++  TelemetryEvent::InitializeGlobalState(useTelemetry && XRE_IsParentProcess(),
++                                        useTelemetry && XRE_IsParentProcess());
+ 
+   // Currently, only UserInteractions from the parent process are recorded.
+   TelemetryUserInteraction::InitializeGlobalState(useTelemetry);
+diff --git a/toolkit/components/telemetry/moz.build b/toolkit/components/telemetry/moz.build
+index c3eb89d261..a6f27e5f78 100644
+--- a/toolkit/components/telemetry/moz.build
++++ b/toolkit/components/telemetry/moz.build
+@@ -88,7 +88,8 @@ XPCOM_MANIFESTS += [
+     "core/components.conf",
+ ]
+ 
+-EXTRA_COMPONENTS += ["TelemetryStartup.manifest"]
++if CONFIG["MOZ_BUILD_APP"] != "tyton":
++    EXTRA_COMPONENTS += ["TelemetryStartup.manifest"]
+ 
+ EXTRA_JS_MODULES += [
+     "app/ClientID.sys.mjs",
+diff --git a/toolkit/content/customElements.js b/toolkit/content/customElements.js
+index 2d93cc3f23..46fdf24d7e 100644
+--- a/toolkit/content/customElements.js
++++ b/toolkit/content/customElements.js
+@@ -799,6 +799,79 @@
+         "chrome://global/content/elements/autocomplete-input.js",
+       ],
+       ["editor", "chrome://global/content/elements/editor.js"],
++      // Firefox's window uses all of these at once, so there they load right away. TyTon's
++      // window has none of them. (The list items' file needs the list box's, whose element
++      // is always made before them.)
++      ["dialog", "chrome://global/content/elements/dialog.js"],
++      [
++        "notification-message",
++        "chrome://global/content/elements/notificationbox.js",
++      ],
++      [
++        "popupnotification",
++        "chrome://global/content/elements/popupnotification.js",
++      ],
++      ["radiogroup", "chrome://global/content/elements/radio.js"],
++      ["radio", "chrome://global/content/elements/radio.js"],
++      ["richlistbox", "chrome://global/content/elements/richlistbox.js"],
++      ["richlistitem", "chrome://global/content/elements/richlistbox.js"],
++      [
++        "autocomplete-richlistbox-popup",
++        "chrome://global/content/elements/autocomplete-popup.js",
++      ],
++      [
++        "autocomplete-richlistitem",
++        "chrome://global/content/elements/autocomplete-richlistitem.js",
++      ],
++      [
++        "autocomplete-richlistitem-insecure-warning",
++        "chrome://global/content/elements/autocomplete-richlistitem.js",
++      ],
++      [
++        "autocomplete-richlistitem-logins-footer",
++        "chrome://global/content/elements/autocomplete-richlistitem.js",
++      ],
++      [
++        "autocomplete-two-line-richlistitem",
++        "chrome://global/content/elements/autocomplete-richlistitem.js",
++      ],
++      [
++        "autocomplete-autofill-richlistitem",
++        "chrome://global/content/elements/autocomplete-richlistitem.js",
++      ],
++      [
++        "autocomplete-login-richlistitem",
++        "chrome://global/content/elements/autocomplete-richlistitem.js",
++      ],
++      [
++        "autocomplete-action-richlistitem",
++        "chrome://global/content/elements/autocomplete-richlistitem.js",
++      ],
++      [
++        "autocomplete-generated-password-richlistitem",
++        "chrome://global/content/elements/autocomplete-richlistitem.js",
++      ],
++      [
++        "autocomplete-importable-learn-more-richlistitem",
++        "chrome://global/content/elements/autocomplete-richlistitem.js",
++      ],
++      [
++        "autocomplete-importable-logins-richlistitem",
++        "chrome://global/content/elements/autocomplete-richlistitem.js",
++      ],
++      ["tabbox", "chrome://global/content/elements/tabbox.js"],
++      ["deck", "chrome://global/content/elements/tabbox.js"],
++      ["tabpanels", "chrome://global/content/elements/tabbox.js"],
++      ["tab", "chrome://global/content/elements/tabbox.js"],
++      ["tabs", "chrome://global/content/elements/tabbox.js"],
++      ["treechildren", "chrome://global/content/elements/tree.js"],
++      ["treecolpicker", "chrome://global/content/elements/tree.js"],
++      ["treecol", "chrome://global/content/elements/tree.js"],
++      ["treecols", "chrome://global/content/elements/tree.js"],
++      ["tree", "chrome://global/content/elements/tree.js"],
++      ["wizard", "chrome://global/content/elements/wizard.js"],
++      ["wizardpage", "chrome://global/content/elements/wizard.js"],
++      ["wizard-buttons", "chrome://global/content/elements/wizard.js"],
+     ]) {
+       customElements.setElementCreationCallback(tag, () => {
+         Services.scriptloader.loadSubScript(script, window);
+@@ -933,24 +1006,14 @@
+     // Immediately load the following elements
+     for (let script of [
+       "chrome://global/content/elements/arrowscrollbox.js",
+-      "chrome://global/content/elements/dialog.js",
+       "chrome://global/content/elements/general.js",
+       "chrome://global/content/elements/button.js",
+       "chrome://global/content/elements/checkbox.js",
+       "chrome://global/content/elements/menu.js",
+       "chrome://global/content/elements/menupopup.js",
+-      "chrome://global/content/elements/notificationbox.js",
+       "chrome://global/content/elements/panel.js",
+-      "chrome://global/content/elements/popupnotification.js",
+-      "chrome://global/content/elements/radio.js",
+-      "chrome://global/content/elements/richlistbox.js",
+-      "chrome://global/content/elements/autocomplete-popup.js",
+-      "chrome://global/content/elements/autocomplete-richlistitem.js",
+-      "chrome://global/content/elements/tabbox.js",
+       "chrome://global/content/elements/text.js",
+       "chrome://global/content/elements/toolbarbutton.js",
+-      "chrome://global/content/elements/tree.js",
+-      "chrome://global/content/elements/wizard.js",
+     ]) {
+       Services.scriptloader.loadSubScript(script, window);
+     }
+diff --git a/toolkit/library/rust/shared/Cargo.toml b/toolkit/library/rust/shared/Cargo.toml
+index 473a54c934..7e9af60810 100644
+--- a/toolkit/library/rust/shared/Cargo.toml
++++ b/toolkit/library/rust/shared/Cargo.toml
+@@ -126,6 +126,7 @@ uritemplate_glue = { path = "../../../../netwerk/base/uritemplate_glue" }
+ 
+ etp_engine = { path = "../../../components/content-classifier/etp_engine", features = ["full-regex-handling", "single-thread"], default-features = false }
+ content_classifier_engine = { path = "../../../components/content-classifier/content_classifier_engine" }
++tyton_shield = { path = "../../../../tyton/shield/rust", features = ["gecko"] }
+ 
+ libz-rs-sys = { version = "0.6", features = ["custom-prefix"], optional = true }
+ zlib-rs = { version = "0.6", features = ["avx512"], optional = true }
+diff --git a/toolkit/library/rust/shared/lib.rs b/toolkit/library/rust/shared/lib.rs
+index 1461f2f55a..66d58b0dd6 100644
+--- a/toolkit/library/rust/shared/lib.rs
++++ b/toolkit/library/rust/shared/lib.rs
+@@ -167,6 +167,7 @@ extern crate urlpattern_glue;
+ 
+ extern crate content_classifier_engine;
+ extern crate etp_engine;
++extern crate tyton_shield;
+ 
+ #[cfg(feature = "libz-rs-sys")]
+ extern crate libz_rs_sys;
+diff --git a/toolkit/mozapps/extensions/moz.build b/toolkit/mozapps/extensions/moz.build
+index 5df39c37db..661759e6c4 100644
+--- a/toolkit/mozapps/extensions/moz.build
++++ b/toolkit/mozapps/extensions/moz.build
+@@ -58,9 +58,10 @@ elif CONFIG["MOZ_BUILD_APP"] == "comm/mail":
+         "!%s" % built_in_addons,
+     ]
+ 
+-EXTRA_PP_COMPONENTS += [
+-    "extensions.manifest",
+-]
++if CONFIG["MOZ_BUILD_APP"] != "tyton":
++    EXTRA_PP_COMPONENTS += [
++        "extensions.manifest",
++    ]
+ 
+ EXTRA_JS_MODULES += [
+     "AbuseReporter.sys.mjs",
+diff --git a/toolkit/system/windowsproxy/nsWindowsSystemProxySettings.cpp b/toolkit/system/windowsproxy/nsWindowsSystemProxySettings.cpp
+index df200ae613..7626096735 100644
+--- a/toolkit/system/windowsproxy/nsWindowsSystemProxySettings.cpp
++++ b/toolkit/system/windowsproxy/nsWindowsSystemProxySettings.cpp
+@@ -8,6 +8,7 @@
+ #include "nsISystemProxySettings.h"
+ #include "mozilla/Components.h"
+ #include "mozilla/ProfilerLabels.h"
++#include "mozilla/StaticPrefs_network.h"
+ #include "nsPrintfCString.h"
+ #include "nsNetCID.h"
+ #include "nsThreadUtils.h"
+@@ -226,9 +227,14 @@ NS_IMETHODIMP nsWindowsSystemProxySettings::GetSystemWPADSetting(
+ NS_IMETHODIMP nsWindowsSystemProxySettings::GetSystemProxyDirect(
+     bool* aResult) {
+   uint32_t flags = mFunctions->GetCachedFlags();
+-  *aResult = flags != UINT32_MAX &&
+-             !(flags & (PROXY_TYPE_PROXY | PROXY_TYPE_AUTO_PROXY_URL |
+-                        PROXY_TYPE_AUTO_DETECT)) &&
++  uint32_t proxies = PROXY_TYPE_PROXY | PROXY_TYPE_AUTO_PROXY_URL;
++  // TyTon: Windows comes with "Automatically detect settings" switched on, but
++  // the engine only does that with this setting. Without it, no request needs
++  // to ask the other thread for a proxy.
++  if (mozilla::StaticPrefs::network_proxy_system_wpad()) {
++    proxies |= PROXY_TYPE_AUTO_DETECT;
++  }
++  *aResult = flags != UINT32_MAX && !(flags & proxies) &&
+              !mozilla::toolkit::system::HasProxyEnvVars();
+   return NS_OK;
+ }
+diff --git a/toolkit/xre/nsAppRunner.cpp b/toolkit/xre/nsAppRunner.cpp
+index 6c033f07fc..71355b102f 100644
+--- a/toolkit/xre/nsAppRunner.cpp
++++ b/toolkit/xre/nsAppRunner.cpp
+@@ -42,6 +42,8 @@
+ #include "mozilla/glean/ToolkitMozappsUpdateSharedMetrics.h"
+ #include "mozilla/glean/ToolkitXreMetrics.h"
+ #include "mozilla/glean/GleanPings.h"
++#include "mozilla/glean/fog_ffi_generated.h"
++#include "mozilla/PreallocatedProcessManager.h"
+ #include "mozilla/widget/TextRecognition.h"
+ #include "mozJSModuleLoader.h"
+ 
+@@ -4903,6 +4905,12 @@ int XREMain::XRE_mainInit(bool* aExitFlag) {
+   FOG::SetApplicationID("thunderbird.desktop"_ns);
+ #endif  // MOZ_THUNDERBIRD
+ 
++#ifndef MOZ_TELEMETRY_REPORTING
++  // Nothing gets reported, so FOG never starts. Until then it would keep up to
++  // a million measurements in memory; after this it throws them away.
++  glean::impl::fog_shutdown();
++#endif
++
+   nsCOMPtr<nsIFile> xreBinDirectory;
+   xreBinDirectory = mDirProvider.GetGREBinDir();
+ 
+@@ -6472,6 +6480,11 @@ nsresult XREMain::XRE_mainRun() {
+     // files can't override JS engine start-up prefs.
+     mDirProvider.FinishInitializingUserPrefs();
+ 
++    // TyTon: the processes for drawing (which this starts) and for the first page
++    // get ready at the same time as the window.
++    gfxPlatform::GetPlatform();
++    PreallocatedProcessManager::AllocateFirst();
++
+     // Now that the profiler, directory services, and prefs have been
+     // initialized we can find the download directory, where the profiler can
+     // write profiles when user stops the profiler using POSIX signal handling.
+diff --git a/widget/windows/ToastNotification.cpp b/widget/windows/ToastNotification.cpp
+index 98f28f1ddf..36b08b99db 100644
+--- a/widget/windows/ToastNotification.cpp
++++ b/widget/windows/ToastNotification.cpp
+@@ -16,6 +16,7 @@
+ #include "ErrorList.h"
+ #include "ToastNotificationHandler.h"
+ #include "ToastNotificationHeaderOnlyUtils.h"
++#include "WinTaskbar.h"
+ #include "mozilla/BasePrincipal.h"
+ #include "mozilla/Buffer.h"
+ #include "mozilla/DynamicallyLinkedFunctionPtr.h"
+@@ -96,6 +97,19 @@ bool ToastNotification::EnsureAumidRegistered() {
+     return true;
+   }
+ 
++  // An installer may have registered the name that the windows have on the
++  // taskbar. Unlike the names below, it doesn't depend on the program's folder,
++  // so the user's settings for these toasts outlive an update that uses a new
++  // one.
++  nsAutoString taskbarName;
++  if (WinTaskbar::GetAppUserModelID(taskbarName)) {
++    const nsString key = u"AppUserModelId\\"_ns + taskbarName;
++    if (WinRegistry::HasKey(HKEY_CLASSES_ROOT, key)) {
++      mAumid.emplace(taskbarName);
++      return true;
++    }
++  }
++
+   nsAutoString installHash;
+   nsresult rv = gDirServiceProvider->GetInstallHash(installHash);
+   NS_ENSURE_SUCCESS(rv, false);
+diff --git a/xpcom/components/gen_static_components.py b/xpcom/components/gen_static_components.py
+index 0d718b1f5f..454c530e26 100644
+--- a/xpcom/components/gen_static_components.py
++++ b/xpcom/components/gen_static_components.py
+@@ -996,6 +996,14 @@ def main(fd, conf_file, template_file):
+ 
+     manifests.sort(key=lambda man: (man["Priority"], man["__filename__"]))
+ 
++    # An application can change which of the engine's parts start, and how.
++    changes = os.path.join(
++        buildconfig.topsrcdir, buildconfig.substs["MOZ_BUILD_APP"], "config", "startup.py"
++    )
++    if os.path.exists(changes):
++        deps.add(changes)
++        read_manifest(changes)["apply"](manifests)
++
+     substs = gen_substs(manifests)
+ 
+     def replacer(match):
+diff --git a/xpcom/glue/standalone/nsXPCOMGlue.cpp b/xpcom/glue/standalone/nsXPCOMGlue.cpp
+index 225a059b48..f70a84a403 100644
+--- a/xpcom/glue/standalone/nsXPCOMGlue.cpp
++++ b/xpcom/glue/standalone/nsXPCOMGlue.cpp
+@@ -7,6 +7,7 @@
+ 
+ #include "mozilla/Bootstrap.h"
+ #include "mozilla/FileUtils.h"
++#include "mozilla/MemUtils.h"
+ #include "mozilla/ScopeExit.h"
+ #include "mozilla/Try.h"
+ #include "mozilla/UniquePtr.h"
+@@ -132,6 +133,31 @@ static void AppendDependentLib(LibHandleType aLibHandle) {
+ 
+ using ReadDependentCBResult = ::mozilla::Result<::mozilla::Ok, DLErrorType>;
+ 
++#if defined(XP_WIN)
++// TyTon: beside the start, not before it. After the PC was turned on, this
++// brings the library into memory faster than using it does. At any other time
++// it is there already, and going through it takes 12 ms.
++static void ReadAheadBesideTheStart(pathstr_t aDependentLib) {
++  // Every library gets a thread. This looks up what they need, which only works
++  // on one thread the first time.
++  mozilla::CanPrefetchMemory();
++  wchar_t* path = _wcsdup(aDependentLib);
++  HANDLE thread = ::CreateThread(
++      nullptr, 0,
++      [](void* aPath) -> DWORD {
++        ReadAheadLib(static_cast<const wchar_t*>(aPath));
++        free(aPath);
++        return 0;
++      },
++      path, 0, nullptr);
++  if (thread) {
++    ::CloseHandle(thread);
++  } else {
++    free(path);
++  }
++}
++#endif
++
+ static ReadDependentCBResult ReadDependentCB(
+     pathstr_t aDependentLib, LibLoadingStrategy aLibLoadingStrategy) {
+ #if !defined(MOZ_LINKER)
+@@ -139,7 +165,11 @@ static ReadDependentCBResult ReadDependentCB(
+   // What we need from the library should already be in the system file
+   // cache.
+   if (aLibLoadingStrategy == LibLoadingStrategy::ReadAhead) {
++#  if defined(XP_WIN)
++    ReadAheadBesideTheStart(aDependentLib);
++#  else
+     ReadAheadLib(aDependentLib);
++#  endif
+   }
+ #endif
+   LibHandleType libHandle = MOZ_TRY(GetLibHandle(aDependentLib));

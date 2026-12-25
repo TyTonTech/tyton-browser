@@ -1,0 +1,39 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Film</title>
+<style>video { display: block; width: 640px; height: 360px; background: black }</style>
+<video muted></video>
+<script>
+  // A film that arrives in pieces of a second, as on YouTube. All of them are the same one, which gets recorded first.
+  const context = Object.assign(document.createElement("canvas"), { width: 640, height: 360 }).getContext("2d");
+  const drawing = setInterval(() => {
+    for (let spot = 0; spot < 400; spot++) {
+      context.fillStyle = `hsl(${Math.random() * 360} 80% 50%)`;
+      context.fillRect(Math.random() * 640, Math.random() * 360, 30, 30);
+    }
+  }, 40);
+  const video = document.querySelector("video");
+  const recorder = new MediaRecorder(context.canvas.captureStream(25), { mimeType: "video/webm; codecs=vp8", videoBitsPerSecond: 8_000_000 });
+  recorder.ondataavailable = async ({ data }) => {
+    clearInterval(drawing);
+    const piece = await data.arrayBuffer();
+    const source = new MediaSource();
+    video.src = URL.createObjectURL(source);
+    await new Promise(resolve => { source.onsourceopen = resolve; });
+    const buffer = source.addSourceBuffer("video/webm; codecs=vp8");
+    window.pieceSize = piece.byteLength;
+    video.playbackRate = Number(location.search.slice(1) || 4);
+    video.play();
+    for (let second = 0; second < 60; second++) {
+      buffer.abort(); // the recording doesn't say where it ends
+      buffer.timestampOffset = second;
+      buffer.appendWindowEnd = second + 1;
+      buffer.appendBuffer(piece);
+      await new Promise(resolve => { buffer.onupdateend = resolve; });
+      document.title = `${second + 1} pieces`;
+      while (second - video.currentTime > 5) { await new Promise(resolve => setTimeout(resolve, 50)); }
+    }
+  };
+  recorder.start();
+  setTimeout(() => recorder.stop(), 1500);
+</script>

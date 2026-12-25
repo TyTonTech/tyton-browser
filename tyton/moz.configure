@@ -1,0 +1,106 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# TyTon Browser: a program of its own on Firefox's engine, beside Firefox (/browser).
+# This folder replaces everything Firefox adds to the engine.
+
+imply_option("MOZ_APP_VENDOR", "TyTonTech")
+imply_option("MOZ_APP_ID", "browser@tyton")
+# Websites switch features on by this name, so it has to be Firefox's.
+imply_option("MOZ_APP_UA_NAME", "Firefox")
+imply_option("BROWSER_CHROME_URL", "chrome://tyton/content/browser.xhtml")
+# Remembers visited pages.
+imply_option("MOZ_PLACES", True)
+# The tools behind F12, which load only when they are opened.
+imply_option("MOZ_DEVTOOLS", "all")
+
+include("../toolkit/moz.configure")
+
+
+@depends(
+    moz_app_name,
+    moz_app_displayname,
+    moz_debug,
+    toolkit,
+    artifact_builds,
+    compile_environment & target_is_windows,
+    moz_child_process_name,
+    target,
+    moz_no_debug_rtl,
+    win32_redist_dir,
+    msvc_c_runtime_dll,
+    msvc_c_runtime_1_dll,
+    msvc_cxx_runtime_dll,
+    msvc_cxx_runtime_atomic_wait_dll,
+    moz_pkg_binpath,
+    moz_pkg_respath,
+)
+@imports(_from="mozbuild.packaging", _import="quote_defines")
+def package_manifest_defines(
+    app_name,
+    app_displayname,
+    moz_debug,
+    toolkit,
+    artifact_builds,
+    angle_renderer,
+    child_process_name,
+    target,
+    no_debug_rtl,
+    win32_redist_dir,
+    msvc_c_runtime_dll,
+    msvc_c_runtime_1_dll,
+    msvc_cxx_runtime_dll,
+    msvc_cxx_runtime_atomic_wait_dll,
+    binpath,
+    respath,
+):
+    defines = [
+        f"-DMOZ_APP_NAME={app_name}",
+        "-DPREF_DIR=defaults/pref",
+        f"-DMOZ_APP_DISPLAYNAME={app_displayname}",
+        "-DJAREXT=",
+        f"-DMOZ_CHILD_PROCESS_NAME={child_process_name or ''}",
+        f"-DBINPATH={binpath}",
+        f"-DRESPATH={respath}",
+    ]
+    if moz_debug:
+        defines.append("-DMOZ_DEBUG=1")
+    if toolkit == "gtk":
+        defines.append("-DMOZ_GTK=1")
+    if artifact_builds:
+        defines.append("-DMOZ_ARTIFACT_BUILDS=1")
+    if angle_renderer:
+        defines.append("-DMOZ_ANGLE_RENDERER=1")
+    if target.kernel == "WINNT":
+        defines.append("-DMOZ_SHARED_MOZGLUE=1")
+    if no_debug_rtl and win32_redist_dir and not artifact_builds:
+        defines.append("-DMOZ_PACKAGE_MSVC_DLLS=1")
+        defines.append(f"-DMSVC_C_RUNTIME_DLL={msvc_c_runtime_dll}")
+        if msvc_c_runtime_1_dll:
+            defines.append(f"-DMSVC_C_RUNTIME_1_DLL={msvc_c_runtime_1_dll}")
+        defines.append(f"-DMSVC_CXX_RUNTIME_DLL={msvc_cxx_runtime_dll}")
+        defines.append(
+            f"-DMSVC_CXX_RUNTIME_ATOMIC_WAIT_DLL={msvc_cxx_runtime_atomic_wait_dll}"
+        )
+    return quote_defines(defines)
+
+
+set_config("PACKAGE_MANIFEST_DEFINES", package_manifest_defines)
+
+
+@depends(build_environment.topsrcdir)
+@imports(_import="mozpack.path", _as="mozpath")
+def package_inputs(topsrcdir):
+    installer = mozpath.join(topsrcdir, "tyton", "installer")
+    return namespace(
+        manifest=mozpath.join(installer, "package-manifest.in"),
+        removals=mozpath.join(installer, "removed-files.in"),
+        allowed_dupes=[mozpath.join(installer, "allowed-dupes.mn")],
+    )
+
+
+set_config("MOZ_PKG_MANIFEST", package_inputs.manifest)
+set_config("MOZ_PKG_REMOVALS", package_inputs.removals)
+set_config("MOZ_PKG_ALLOWED_DUPES", package_inputs.allowed_dupes)
+set_config("MOZ_CHROME_LOCALE_ENTRIES", ["@RESPATH@/chrome/"])

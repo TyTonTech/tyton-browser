@@ -1,0 +1,86 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+# tyton.exe: starts the engine, for the window as well as for the pages' own processes.
+# The code is Firefox's; only name, icon and folder differ.
+
+GeckoProgram(CONFIG["MOZ_APP_NAME"], linkage="standalone")
+
+SOURCES += [
+    "/browser/app/ApplicationData.cpp",
+    "/browser/app/nsBrowserApp.cpp",
+]
+
+LOCAL_INCLUDES += [
+    "!/build",
+    "/browser/app",
+    "/toolkit/xre",
+    "/xpcom/base",
+    "/xpcom/build",
+]
+
+# TyTon's files lie beside the engine's, not in a folder of their own.
+DEFINES["kDesktopFolder"] = '""'
+DEFINES["kAppName"] = '"%s"' % CONFIG["MOZ_APP_DISPLAYNAME"]
+DEFINES["TYTON_ICO"] = '"%s/%s/tyton.ico"' % (
+    TOPSRCDIR,
+    CONFIG["MOZ_BRANDING_DIRECTORY"],
+)
+
+if CONFIG["CC_TYPE"] == "clang-cl":
+    # Always enter a Windows program through wmain, whether or not we're
+    # a console application.
+    WIN32_EXE_LDFLAGS += ["-ENTRY:wmainCRTStartup"]
+    LDFLAGS += ["/HEAP:0x40000"]
+
+if CONFIG["OS_ARCH"] == "WINNT":
+    RCINCLUDE = "splash.rc"
+    DIRS += ["/browser/app/winlauncher"]
+    USE_LIBS += ["winlauncher"]
+    LOCAL_INCLUDES += ["/browser/app/winlauncher"]
+    OS_LIBS += [
+        "advapi32",
+        "shell32",
+        "uuid",
+    ]
+    DELAYLOAD_DLLS += [
+        "advapi32.dll",
+        "oleaut32.dll",
+        "ole32.dll",
+        "rpcrt4.dll",
+        "shell32.dll",
+        "version.dll",
+    ]
+    WIN32_EXE_LDFLAGS += [
+        ("-LIBPATH:" if CONFIG["CC_TYPE"] == "clang-cl" else "-L")
+        + TOPOBJDIR
+        + "/browser/app/winlauncher/freestanding",
+    ]
+    # Pages compile their scripts to machine code, which this protection forbids. The
+    # engine switches it on for the processes that don't.
+    LINK_FLAGS["CETCOMPAT"] = []
+
+if CONFIG["MOZ_SANDBOX"] and CONFIG["OS_ARCH"] == "WINNT":
+    LOCAL_INCLUDES += [
+        "/security/sandbox/chromium",
+        "/security/sandbox/chromium-shim",
+    ]
+    USE_LIBS += ["sandbox_s"]
+    OS_LIBS += [
+        "shlwapi",
+        "winmm",
+    ]
+    DELAYLOAD_DLLS += [
+        "winmm.dll",
+        "user32.dll",
+        "userenv.dll",
+        "usp10.dll",
+    ]
+
+DisableStlWrapping()
+
+if CONFIG["HAVE_CLOCK_MONOTONIC"]:
+    OS_LIBS += CONFIG["REALTIME_LIBS"]
+
+WINCONSOLE = True if CONFIG["MOZ_DEBUG"] else False

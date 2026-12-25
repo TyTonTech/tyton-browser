@@ -1,0 +1,5 @@
+<!doctype html>
+<title>Background</title>
+<script>
+navigator.serviceWorker.register("background.js").then(() => navigator.serviceWorker.ready).then(() => { document.title = "Ready"; });
+</script>

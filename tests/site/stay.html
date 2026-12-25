@@ -1,0 +1,8 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Page that asks to stay</title>
+<h1>Asks to stay</h1>
+<button id="touch" onclick="document.title = 'touched'">touch</button>
+<script>
+  addEventListener("beforeunload", event => event.preventDefault());
+</script>

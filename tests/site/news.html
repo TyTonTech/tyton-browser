@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>News</title>
+<style>
+  body { font: 14px sans-serif; margin: 10px }
+  .site-box { display: block !important }
+  .site-style { width: 300px; height: 5px; background: silver }
+</style>
+<script>
+  // What the page sees before anything else, and which files arrive
+  window.atStart = { adsOff: window.adsOff, inFrame: window.inFrame };
+  window.arrived = [];
+  window.failed = [];
+</script>
+<h1>News</h1>
+<script src="http://ads.localhost:%PORT%/ad.js?normal" onload="arrived.push('ad')" onerror="failed.push('ad')"></script>
+<script src="http://ads.localhost:%PORT%/player.js" onload="arrived.push('player')" onerror="failed.push('player')"></script>
+<script src="http://ads.localhost:%PORT%/needed.js" onload="arrived.push('needed')" onerror="failed.push('needed')"></script>
+<script src="http://other-ads.localhost:%PORT%/ad.js" onload="arrived.push('other')" onerror="failed.push('other')"></script>
+<script src="own-banner.js" onload="arrived.push('banner')" onerror="failed.push('banner')"></script>
+<script src="app.js" onload="arrived.push('app')" onerror="failed.push('app')"></script>
+<div id="site" class="site-box">hidden by a rule for this site</div>
+<div id="style" class="site-style"></div>
+<div id="general" class="big ad-box">hidden by a rule for all sites</div>
+<div id="ad-id">hidden by its id</div>
+<div id="attribute" data-ad="7">hidden by an attribute</div>
+<div id="spared" class="spared">not hidden on this site</div>
+<div id="content" class="content">stays</div>
+<article class="post" id="post-ad">Sponsored: buy this</article>
+<article class="post" id="post">A real story</article>
+<div class="card" id="card-ad"><p><span class="label">Ad</span> Something</p></div>
+<div class="card" id="card"><p><span class="label">Adventure</span> Something</p></div>
+<div class="locked box" id="locked">free again</div>
+<div class="gate" id="gate">gone</div>
+<a class="link" id="link" href="https://spy.example/">no link any more</a>
+<div id="room"></div>
+<a id="tracked" href="two.html?id=7&amp;utm_source=mail">A link with a tracking part</a>
+<iframe id="same" srcdoc="<!doctype html><title>frame</title><p class='ad-box'>ad</p><p class='text'>text</p>"></iframe>
+<iframe id="ad-frame" src="http://ads.localhost:%PORT%/frame.html" width="300" height="250"></iframe>
+<img id="ad-image" src="http://ads.localhost:%PORT%/icon.png" width="300" height="100">
+<img id="image" src="icon.png">

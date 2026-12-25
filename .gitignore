@@ -1,2 +1,5 @@
-/target
-/drafts
+/firefox-linux/
+__pycache__/
+.pytest_cache/
+/launcher/target/
+/tools/films

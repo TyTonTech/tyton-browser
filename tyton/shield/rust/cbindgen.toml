@@ -1,0 +1,15 @@
+header = """/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */"""
+autogen_warning = "/* Made by cbindgen from tyton/shield/rust/src/ffi.rs. */"
+include_guard = "tyton_shield_ffi_h"
+include_version = true
+braces = "SameLine"
+line_length = 100
+tab_width = 2
+language = "C++"
+includes = ["nsString.h", "nsTArray.h"]
+
+[export.rename]
+"ThinVec" = "nsTArray"
+"Shield" = "TytonShieldRules"

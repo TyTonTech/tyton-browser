@@ -1,0 +1,14 @@
+# A quick build for trying things out: MOZCONFIG=tyton/config/mozconfig-windows ./mach build
+. "$topsrcdir/tyton/config/mozconfig-common"
+
+ac_add_options --target=x86_64-pc-windows-msvc
+# Mozilla's own compilers, which it fetches into ~/.mozbuild
+ac_add_options --enable-bootstrap
+# Joining all Rust code in one piece takes 20 GB of memory; only the release build does it.
+ac_add_options --disable-release
+ac_add_options --disable-bits-download
+ac_add_options --disable-debug-symbols
+ac_add_options --disable-phc
+# As in Mozilla's own builds: text is converted 16 bytes at a time.
+ac_add_options --enable-rust-simd
+mk_add_options MOZ_OBJDIR=${TYTON_OBJDIR:-@TOPSRCDIR@/obj-tyton}

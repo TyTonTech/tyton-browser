@@ -1,0 +1,89 @@
+! Title: Rules for the tests of TyTon's ad blocker
+! Expires: 5 days
+! The addresses in these tests have a port, which ^ stands for
+||ads.localhost^
+||ads.localhost^*/player.js$script,redirect=noopjs
+||ads.localhost^*/pixel.gif$image,redirect=1x1.gif
+||ads.localhost^*/config.json$xmlhttprequest,redirect=noop.txt
+@@||ads.localhost^*/needed.js$script
+/own-banner.
+$removeparam=utm_source
+news.localhost##.site-box
+news.localhost##.site-style:style(width: 77px !important)
+news.localhost##+js(set, adsOff, true)
+news.localhost##+js(set, inFrame, true)
+news.localhost##.post:has-text(Sponsored)
+news.localhost##.label:has-text(/^Ad$/):upward(.card)
+news.localhost##.locked:remove-class(locked)
+news.localhost##.gate:remove()
+news.localhost##.link[href]:remove-attr(href)
+news.localhost##.later:has(> .tag:has-text(Promo))
+news.localhost#@#.spared
+!#if env_chromium
+news.localhost##h1
+!#endif
+##.ad-box
+###ad-id
+##.spared
+##.late-ad > span
+##[data-ad]
+! padding, since a real list is long too: line 1
+! padding, since a real list is long too: line 2
+! padding, since a real list is long too: line 3
+! padding, since a real list is long too: line 4
+! padding, since a real list is long too: line 5
+! padding, since a real list is long too: line 6
+! padding, since a real list is long too: line 7
+! padding, since a real list is long too: line 8
+! padding, since a real list is long too: line 9
+! padding, since a real list is long too: line 10
+! padding, since a real list is long too: line 11
+! padding, since a real list is long too: line 12
+! padding, since a real list is long too: line 13
+! padding, since a real list is long too: line 14
+! padding, since a real list is long too: line 15
+! padding, since a real list is long too: line 16
+! padding, since a real list is long too: line 17
+! padding, since a real list is long too: line 18
+! padding, since a real list is long too: line 19
+! padding, since a real list is long too: line 20
+! padding, since a real list is long too: line 21
+! padding, since a real list is long too: line 22
+! padding, since a real list is long too: line 23
+! padding, since a real list is long too: line 24
+! padding, since a real list is long too: line 25
+! padding, since a real list is long too: line 26
+! padding, since a real list is long too: line 27
+! padding, since a real list is long too: line 28
+! padding, since a real list is long too: line 29
+! padding, since a real list is long too: line 30
+! padding, since a real list is long too: line 31
+! padding, since a real list is long too: line 32
+! padding, since a real list is long too: line 33
+! padding, since a real list is long too: line 34
+! padding, since a real list is long too: line 35
+! padding, since a real list is long too: line 36
+! padding, since a real list is long too: line 37
+! padding, since a real list is long too: line 38
+! padding, since a real list is long too: line 39
+! padding, since a real list is long too: line 40
+! padding, since a real list is long too: line 41
+! padding, since a real list is long too: line 42
+! padding, since a real list is long too: line 43
+! padding, since a real list is long too: line 44
+! padding, since a real list is long too: line 45
+! padding, since a real list is long too: line 46
+! padding, since a real list is long too: line 47
+! padding, since a real list is long too: line 48
+! padding, since a real list is long too: line 49
+! padding, since a real list is long too: line 50
+! padding, since a real list is long too: line 51
+! padding, since a real list is long too: line 52
+! padding, since a real list is long too: line 53
+! padding, since a real list is long too: line 54
+! padding, since a real list is long too: line 55
+! padding, since a real list is long too: line 56
+! padding, since a real list is long too: line 57
+! padding, since a real list is long too: line 58
+! padding, since a real list is long too: line 59
+! padding, since a real list is long too: line 60

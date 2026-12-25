@@ -1,0 +1,5 @@
+# Everything except compiling, for Linux
+. "$topsrcdir/tyton/config/mozconfig-common"
+ac_add_options --disable-compile-environment
+ac_add_options --disable-bootstrap
+mk_add_options MOZ_OBJDIR=/home/user/work/obj-try

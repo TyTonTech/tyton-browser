@@ -1,0 +1,6 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sign in</title>
+<form action="two.html?done" method="get" onsubmit="event.preventDefault(); setTimeout(() => { location = 'two.html?done' }, 50)">
+  <input id="user" autocomplete="username"> <input id="pass" type="password" autocomplete="current-password"> <button>sign in</button>
+</form>

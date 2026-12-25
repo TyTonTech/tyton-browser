@@ -1,0 +1,3 @@
+content tyton chrome/content/
+resource tyton ./
+override chrome://browser/content/browser.xhtml chrome://tyton/content/browser.xhtml

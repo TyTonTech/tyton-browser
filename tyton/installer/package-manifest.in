@@ -1,0 +1,150 @@
+; This Source Code Form is subject to the terms of the Mozilla Public
+; License, v. 2.0. If a copy of the MPL was not distributed with this
+; file, You can obtain one at http://mozilla.org/MPL/2.0/.
+
+; What belongs to the finished program. Shorter than Firefox's own list
+; (browser/installer/package-manifest.in): what isn't named here is left out.
+
+#filter substitution
+
+[@AB_CD@]
+@RESPATH@/dictionaries/*
+@RESPATH@/localization/*
+@RESPATH@/hyphenation/*
+@RESPATH@/default.locale
+
+[xpcom]
+@RESPATH@/dependentlibs.list
+#ifdef MOZ_SHARED_MOZGLUE
+@BINPATH@/@DLL_PREFIX@mozglue@DLL_SUFFIX@
+#endif
+#ifndef MOZ_STATIC_JS
+@BINPATH@/@DLL_PREFIX@mozjs@DLL_SUFFIX@
+#endif
+#ifndef MOZ_FOLD_LIBS
+@BINPATH@/@DLL_PREFIX@nspr4@DLL_SUFFIX@
+@BINPATH@/@DLL_PREFIX@plc4@DLL_SUFFIX@
+@BINPATH@/@DLL_PREFIX@plds4@DLL_SUFFIX@
+#endif
+@BINPATH@/@DLL_PREFIX@xul@DLL_SUFFIX@
+
+#ifdef XP_WIN
+#if MOZ_PACKAGE_MSVC_DLLS
+@BINPATH@/@MSVC_C_RUNTIME_DLL@
+#ifdef MSVC_C_RUNTIME_1_DLL
+@BINPATH@/@MSVC_C_RUNTIME_1_DLL@
+#endif
+@BINPATH@/@MSVC_CXX_RUNTIME_DLL@
+@BINPATH@/@MSVC_CXX_RUNTIME_ATOMIC_WAIT_DLL@
+#endif
+#endif
+#ifdef MOZ_GTK
+@BINPATH@/gfxtest
+@BINPATH@/@DLL_PREFIX@mozgtk@DLL_SUFFIX@
+#ifdef MOZ_WAYLAND
+@BINPATH@/@DLL_PREFIX@mozwayland@DLL_SUFFIX@
+#endif
+#endif
+
+[browser]
+@BINPATH@/@MOZ_APP_NAME@@BIN_SUFFIX@
+#ifdef XP_WIN
+; Runs the plug-in for protected video (Widevine).
+@BINPATH@/plugin-container.exe
+#endif
+@RESPATH@/application.ini
+@RESPATH@/platform.ini
+#ifndef MOZ_FOLD_LIBS
+@BINPATH@/@DLL_PREFIX@mozsqlite3@DLL_SUFFIX@
+#endif
+@BINPATH@/@DLL_PREFIX@lgpllibs@DLL_SUFFIX@
+@BINPATH@/@DLL_PREFIX@gkcodecs@DLL_SUFFIX@
+@BINPATH@/@DLL_PREFIX@mozavutil@DLL_SUFFIX@
+@BINPATH@/@DLL_PREFIX@mozavcodec@DLL_SUFFIX@
+#ifdef ACCESSIBILITY
+#ifdef XP_WIN
+@BINPATH@/AccessibleMarshal.dll
+#endif
+#endif
+
+@RESPATH@/chrome.manifest
+@RESPATH@/components/*.manifest
+@RESPATH@/modules/*
+@RESPATH@/moz-src/*
+@RESPATH@/actors/*
+@RESPATH@/contentaccessible/*
+
+@RESPATH@/chrome/tyton@JAREXT@
+@RESPATH@/chrome/tyton.manifest
+@RESPATH@/chrome/toolkit@JAREXT@
+@RESPATH@/chrome/toolkit.manifest
+@RESPATH@/chrome/pippki@JAREXT@
+@RESPATH@/chrome/pippki.manifest
+@RESPATH@/chrome/pdfjs.manifest
+@RESPATH@/chrome/pdfjs/*
+@RESPATH@/chrome/devtools-startup@JAREXT@
+@RESPATH@/chrome/devtools-startup.manifest
+@RESPATH@/chrome/devtools@JAREXT@
+@RESPATH@/chrome/devtools.manifest
+#ifdef ENABLE_WEBDRIVER
+@RESPATH@/chrome/remote@JAREXT@
+@RESPATH@/chrome/remote.manifest
+#endif
+
+#ifdef MOZ_ANGLE_RENDERER
+@BINPATH@/libEGL@DLL_SUFFIX@
+@BINPATH@/libGLESv2@DLL_SUFFIX@
+#endif
+#ifdef MOZ_DXCOMPILER
+@BINPATH@/@MOZ_DXC_DLL_NAME@
+#endif
+
+; [Default Preferences]
+@RESPATH@/greprefs.js
+@RESPATH@/@PREF_DIR@/tyton.js
+@RESPATH@/@PREF_DIR@/PdfJsDefaultPrefs.js
+@RESPATH@/@PREF_DIR@/debugger.js
+; Mozilla's lists that TyTon uses. Those that come along are also renewed once a day (Upkeep).
+@RESPATH@/defaults/settings/last_modified.json
+@RESPATH@/defaults/settings/security-state/*
+@RESPATH@/defaults/settings/blocklists/gfx.json
+@RESPATH@/defaults/settings/main/devtools-compatibility-browsers.json
+@RESPATH@/defaults/settings/main/devtools-devices.json
+@RESPATH@/defaults/settings/main/password-recipes.json
+@RESPATH@/defaults/settings/main/password-rules.json
+@RESPATH@/defaults/settings/main/url-classifier-skip-urls.json
+@RESPATH@/defaults/settings/main/websites-with-shared-credential-backends.json
+
+; [Layout Engine Resources]
+@RESPATH@/res/EditorOverride.css
+@RESPATH@/res/contenteditable.css
+@RESPATH@/res/designmode.css
+@RESPATH@/res/*.gif
+@RESPATH@/res/fonts/*
+@RESPATH@/res/dtd/*
+@RESPATH@/res/language.properties
+@RESPATH@/res/locale/layout/HtmlForm.properties
+@RESPATH@/res/locale/layout/MediaDocument.properties
+@RESPATH@/res/locale/layout/xmlparser.properties
+@RESPATH@/res/locale/dom/dom.properties
+@RESPATH@/res/locale/necko/necko.properties
+@RESPATH@/res/svg.css
+
+; [Encryption]
+@BINPATH@/@DLL_PREFIX@nss3@DLL_SUFFIX@
+#ifndef MOZ_FOLD_LIBS
+@BINPATH@/@DLL_PREFIX@nssutil3@DLL_SUFFIX@
+@BINPATH@/@DLL_PREFIX@smime3@DLL_SUFFIX@
+@BINPATH@/@DLL_PREFIX@ssl3@DLL_SUFFIX@
+#endif
+@BINPATH@/@DLL_PREFIX@softokn3@DLL_SUFFIX@
+#if defined(XP_LINUX)
+@BINPATH@/@DLL_PREFIX@freeblpriv3@DLL_SUFFIX@
+@BINPATH@/@DLL_PREFIX@mozsandbox@DLL_SUFFIX@
+#else
+@BINPATH@/@DLL_PREFIX@freebl3@DLL_SUFFIX@
+#endif
+
+#ifdef PKG_LOCALE_MANIFEST
+#include @PKG_LOCALE_MANIFEST@
+#endif

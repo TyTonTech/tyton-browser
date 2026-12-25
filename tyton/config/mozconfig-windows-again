@@ -1,0 +1,10 @@
+# Counts once more, for a second recording (tools/record-profile.py): this build is tuned with the first one, and counts
+# in the linker, after functions were copied to where they are called from. Each copy has counts of its own then.
+# TYTON_PROFILE is the first recording's folder. Not for users: slow, and it writes files.
+. "$topsrcdir/tyton/config/mozconfig-windows-trial"
+
+# MOZ_PROFILE_GENERATE: processes may write into the recording's folder, and end in a way that does so.
+export CFLAGS="-clang:-fcs-profile-generate -DMOZ_PROFILE_GENERATE=1"
+export CXXFLAGS="$CFLAGS"
+# The linker would otherwise throw away what the counting code needs, before it has made that code.
+export LDFLAGS="-lto-cs-profile-generate -mllvm:-enable-name-compression=false msvcrt.lib -include:__llvm_profile_runtime clang_rt.profile-x86_64.lib"

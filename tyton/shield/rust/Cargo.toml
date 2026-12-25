@@ -1,0 +1,19 @@
+[package]
+name = "tyton_shield"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+description = "TyTon's built-in ad and tracker blocker, on top of the engine's own rule matcher"
+
+[dependencies]
+base64 = "0.22"
+etp_engine = { path = "../../../toolkit/components/content-classifier/etp_engine", features = ["full-regex-handling", "single-thread"], default-features = false }
+memmap2 = "0.9"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+nsstring = { path = "../../../xpcom/rust/nsstring", optional = true }
+thin-vec = { version = "0.2.1", features = ["gecko-ffi"], optional = true }
+
+[features]
+# The functions for C++. Without them, the tests run by themselves.
+gecko = ["dep:nsstring", "dep:thin-vec"]

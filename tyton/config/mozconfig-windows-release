@@ -1,0 +1,17 @@
+# The build for users: optimised as one piece, and tuned with a recording of TyTon itself. Takes most of 32 GB of memory.
+# TYTON_PROFILE is the folder that tools/record-profile.py makes for each engine version. Mozilla's own recording of
+# Firefox doesn't fit: most Rust functions are called differently in this build.
+TYTON_OBJDIR=${TYTON_RELEASE_OBJDIR:-@TOPSRCDIR@/obj-tyton-release}
+. "$topsrcdir/tyton/config/mozconfig-windows"
+
+ac_add_options --enable-release
+export MOZ_LTO=full,cross
+ac_add_options --enable-profile-use=cross
+ac_add_options --with-pgo-profile-path="$TYTON_PROFILE/merged.profdata"
+ac_add_options --with-pgo-jarlog="$TYTON_PROFILE/en-US.log"
+if [ -f "$TYTON_PROFILE/first.profdata" ]; then
+  # It has a second recording too, which is for the linker.
+  export LDFLAGS="-lto-cs-profile-file:$TYTON_PROFILE/merged.profdata"
+fi
+# The engine's program starts the browser by itself, instead of starting itself once more for it.
+ac_add_options --disable-launcher-process
