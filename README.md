@@ -40,7 +40,8 @@ version stays in `%LOCALAPPDATA%\PersonalBrowser` until you delete it.
   protected video (Widevine), and a small window that stays in front while you do something else.
 - **Bookmarks bar**, and an address bar that suggests pages you visited. What you type there
   isn't sent anywhere until you press Enter.
-- **Passwords**: it offers to save them, keeps them encrypted and fills them in.
+- **Passwords**: it offers to save them, keeps them encrypted and fills them in. The menu button's
+  *Import passwords* takes over those of another browser from the CSV file that it exports.
 - **Downloads** list, printing, PDF files with search, spell checking, find on page, page zoom,
   picture and page saving, developer tools.
 - **Permissions**: camera, microphone, screen, location and notifications are asked for in the
@@ -112,7 +113,7 @@ Twitch puts its ads inside the video stream itself, so blocking requests can't r
 
 ## Build it
 
-The engine's source isn't in this repository. TyTon 0.5.0 is made from Firefox 162.0.2, tag
+The engine's source isn't in this repository. TyTon 0.5.1 is made from Firefox 162.0.2, tag
 [`FIREFOX_162_0_2_RELEASE`](https://github.com/mozilla-firefox/firefox/tree/FIREFOX_162_0_2_RELEASE).
 
 1. Get what [Mozilla's guide for Windows](https://firefox-source-docs.mozilla.org/setup/windows_build.html)

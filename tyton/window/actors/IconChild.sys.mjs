@@ -44,8 +44,12 @@ export class IconChild extends JSWindowActorChild {
     } catch (error) {
       // No icon, or not a picture: the tab shows the general one.
     }
-    if (!request.signal.aborted && this.manager.isCurrentGlobal && !this.manager.isClosed) {
-      this.sendAsyncMessage("Icon", { icon });
+    if (!request.signal.aborted) {
+      try {
+        this.sendAsyncMessage("Icon", { icon });
+      } catch (error) {
+        // The page is closing, which nothing says beforehand in every case.
+      }
     }
   }
 }

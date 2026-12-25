@@ -50,6 +50,7 @@ export class Toolbar {
     });
     $("star").addEventListener("click", () => tyton.toggleBookmark());
     $("update").addEventListener("click", () => Updates.restart().catch(console.error));
+    $("options").addEventListener("click", () => tyton.menus.openForBrowser());
     $("shield").addEventListener("click", () => {
       Shield.setOn(tyton.tabs.active, !Shield.isOnFor(tyton.tabs.active));
     });

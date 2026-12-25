@@ -2,11 +2,16 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 
-/** Right-click menus for pages, tabs, bookmarks and the shield button. */
+/** The menu button's menu, and the right-click menus of pages, tabs, bookmarks and the shield button. */
 
 import { Bookmarks } from "resource://tyton/modules/Bookmarks.sys.mjs";
 import { checkLink } from "resource://tyton/modules/Address.sys.mjs";
 import { Permissions } from "resource://tyton/modules/Permissions.sys.mjs";
+
+const lazy = {};
+ChromeUtils.defineESModuleGetters(lazy, {
+  PasswordImport: "resource://tyton/modules/PasswordImport.sys.mjs",
+});
 
 const LONGEST_LABEL = 40;
 const SEARCH_URL = "https://www.google.com/search?q=";
@@ -50,6 +55,11 @@ export class Menus {
     }
     this.menu.replaceChildren(...nodes);
     this.menu.openPopupAtScreen(x, y, true, event);
+  }
+
+  #openBelow(button, items) {
+    const { left, bottom } = this.document.getElementById(button).getBoundingClientRect();
+    this.#open(items, this.window.mozInnerScreenX + left, this.window.mozInnerScreenY + bottom, null);
   }
 
   openForPage(actor, { x, y, frame, link, image, media, editable, password, misspelled, selection, hasSelection }) {
@@ -167,26 +177,34 @@ export class Menus {
     );
   }
 
+  /** Shows below the menu button. */
+  openForBrowser() {
+    const { tyton } = this;
+    this.#openBelow("options", [
+      ["New window", () => tyton.commands["new-window"]()],
+      "-",
+      ["Downloads", () => tyton.downloads.open()],
+      ["Find on page...", () => tyton.find()],
+      ["Print...", () => tyton.print(), { disabled: !tyton.tabs.active.page }],
+      "-",
+      ["Import passwords...", () => lazy.PasswordImport.start(tyton).catch(console.error)],
+    ]);
+  }
+
   /** What a website may do, as the user answered it before. Shows below the shield button. */
   openForWebsite(principal) {
     const { ALLOW_ACTION, DENY_ACTION } = Services.perms;
     const answers = Permissions.answersFor(principal);
-    const { left, bottom } = this.document.getElementById("shield").getBoundingClientRect();
-    this.#open(
-      [
-        [answers.length ? `What ${principal.host} may do` : `${principal.host} hasn't asked for anything yet`, null, { disabled: true }],
-        "-",
-        ...answers.map(({ type, wish, allowed }) => [
-          `${wish[0].toUpperCase()}${wish.slice(1)}: ${allowed ? "allowed" : "blocked"}`,
-          () => Services.perms.addFromPrincipal(principal, type, allowed ? DENY_ACTION : ALLOW_ACTION),
-        ]),
-        "-",
-        answers.length && ["Forget these answers", () => answers.forEach(({ type }) => Services.perms.removeFromPrincipal(principal, type))],
-      ],
-      this.window.mozInnerScreenX + left,
-      this.window.mozInnerScreenY + bottom,
-      null
-    );
+    this.#openBelow("shield", [
+      [answers.length ? `What ${principal.host} may do` : `${principal.host} hasn't asked for anything yet`, null, { disabled: true }],
+      "-",
+      ...answers.map(({ type, wish, allowed }) => [
+        `${wish[0].toUpperCase()}${wish.slice(1)}: ${allowed ? "allowed" : "blocked"}`,
+        () => Services.perms.addFromPrincipal(principal, type, allowed ? DENY_ACTION : ALLOW_ACTION),
+      ]),
+      "-",
+      answers.length && ["Forget these answers", () => answers.forEach(({ type }) => Services.perms.removeFromPrincipal(principal, type))],
+    ]);
   }
 
   openAllBookmarks(event) {

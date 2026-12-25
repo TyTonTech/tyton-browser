@@ -12,9 +12,10 @@
 #   build-tyton.ps1 -Variant again -Recording recorded-2 -Lto full
 #                                        trial and again join the code in the quick way ("thin"); this takes the thorough one
 #                                        of release, into C:\tyton-obj\again-recorded-2-full. Needs most of 32 GB of memory.
+#   build-tyton.ps1 -Run -Priority High  before the user's own programs instead
 #   build-tyton.ps1 -Watch 9             waits up to 9 minutes; returns early when the build ends
 # Output: build.log and, at the end, build.done, both in the folder of this script.
-param([string]$Command = "build", [int]$Jobs = [Environment]::ProcessorCount, [switch]$Release, [string]$Variant = "", [string]$Recording = "recorded", [string]$LinkOptions = "", [string]$Lto = "", [int]$Watch = 0, [switch]$Run)
+param([string]$Command = "build", [int]$Jobs = [Environment]::ProcessorCount, [switch]$Release, [string]$Variant = "", [string]$Recording = "recorded", [string]$LinkOptions = "", [string]$Lto = "", [int]$Watch = 0, [switch]$Run, [ValidateSet("BelowNormal", "Normal", "High")][string]$Priority = "BelowNormal")
 
 if ($Release) { $Variant = "release" }
 $folder = $PSScriptRoot
@@ -41,7 +42,7 @@ if ($Watch) {
 
 if ($Run) {
     # The hidden part. Everything it starts inherits this priority: the user's own programs go first.
-    (Get-Process -Id $PID).PriorityClass = "BelowNormal"
+    (Get-Process -Id $PID).PriorityClass = $Priority
     $began = Get-Date
     $rust = "$env:USERPROFILE\.rustup\toolchains\1.95.0-x86_64-pc-windows-msvc\bin".Replace("\", "/")
     $env:RUSTC = "$rust/rustc.exe"; $env:CARGO = "$rust/cargo.exe"
@@ -61,6 +62,8 @@ if ($Run) {
     # No pop-up at the end, nothing sent to Mozilla.
     $env:MOZ_NOSPAM = "1"; $env:DISABLE_TELEMETRY = "1"
     Set-Location "$folder\firefox"
+    # A build sets a priority of its own, the lowest one unless told otherwise.
+    if ($Command -match "^build( |$)" -and $Priority -ne "BelowNormal") { $Command += " --priority " + $Priority.ToLower() }
     & C:\mozilla-build\msys2\usr\bin\bash.exe -l -c "./mach --no-interactive $Command > '$slashed/build.log' 2>&1"
     "exit code $LASTEXITCODE", "mach $Command, $Jobs jobs, started $($began.ToString('s')), ended $((Get-Date).ToString('s'))" |
         Set-Content $done -Encoding ASCII

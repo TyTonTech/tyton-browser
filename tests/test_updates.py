@@ -18,7 +18,7 @@ class Place:
 
     def __init__(self, folder):
         self.folder = folder
-        self.engine = os.path.join(folder, "engine-0.5.0")
+        self.engine = os.path.join(folder, "engine-0.5.1")
         subprocess.run(["cp", "-al", ENGINE, self.engine], check=True)
         self.running = []
 
@@ -57,18 +57,18 @@ def test_a_new_version_shows_a_button(place, site):
     place.add_starter(10)
     browser = place.start(site + "index.html")
     browser.wait_js(BUTTON)
-    assert place.asked() == ["--update 0.5.0"]
+    assert place.asked() == ["--update 0.5.1"]
     # Later windows show it too, and nobody needs to look again.
     browser.js("tyton.commands['new-window']();")
     browser.wait_js("[...Services.wm.getEnumerator('navigator:browser')].length === 2 && !!tyton?.tabs?.active && " + BUTTON)
     browser.js("await ChromeUtils.importESModule('resource://tyton/modules/Upkeep.sys.mjs').Upkeep.look();")
-    assert place.asked() == ["--update 0.5.0"]
+    assert place.asked() == ["--update 0.5.1"]
 
 
 def test_no_button_without_a_new_version(place, site):
     place.add_starter(0)
     browser = place.start(site + "index.html")
-    browser.wait(lambda: place.asked() == ["--update 0.5.0"], "the look for a new version")
+    browser.wait(lambda: place.asked() == ["--update 0.5.1"], "the look for a new version")
     time.sleep(0.5)
     assert not browser.value(BUTTON)
 
@@ -83,7 +83,7 @@ def test_the_button_starts_the_new_version_with_the_same_tabs(place, site):
     browser.click("#update")
     browser.program.wait(10)
     browser.close()
-    assert place.asked() == ["--update 0.5.0", f"--after {browser.program.pid}"]
+    assert place.asked() == ["--update 0.5.1", f"--after {browser.program.pid}"]
 
     browser = place.start()
     browser.wait_loaded(site + "long.html")
@@ -105,12 +105,12 @@ def test_a_page_can_still_ask_to_stay(place, site):
     browser.wait_js("!document.querySelector('.dialog-layer')")
     time.sleep(0.5)
     assert browser.program.poll() is None
-    assert place.asked() == ["--update 0.5.0"]
+    assert place.asked() == ["--update 0.5.1"]
     # Closing it later is closing it, not an update.
     browser.js("window.setTimeout(() => Services.startup.quit(Ci.nsIAppStartup.eForceQuit), 0);")
     browser.program.wait(10)
     browser.close()
-    assert place.asked() == ["--update 0.5.0"]
+    assert place.asked() == ["--update 0.5.1"]
     assert not os.path.exists(os.path.join(place.folder, "profile", "session.json"))
 
 

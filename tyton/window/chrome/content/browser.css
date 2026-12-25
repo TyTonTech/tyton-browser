@@ -900,7 +900,7 @@ progress::-moz-progress-bar {
 }
 
 /* A pop-up only shows where it comes from. A small one says it in its title. */
-:root.popup :is(#strip, #bookmarks, #home, #star, #new-tab),
+:root.popup :is(#strip, #bookmarks, #home, #star, #new-tab, #options),
 :root.small #toolbox {
   display: none;
 }
