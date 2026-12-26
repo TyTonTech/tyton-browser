@@ -39,6 +39,11 @@ export class Tab extends EventTarget {
   loading = false;
   /** The address of the page, or of the one that is on its way. */
   url = "";
+  /**
+   * The address that was asked for, until its page has told its icon: { url, arrived }. The
+   * page may be at another one by then, such as x.com for twitter.com.
+   */
+  asked = null;
   /** The tab whose link opened this one. */
   opener = null;
   /** The <browser> that shows the page. Null for empty and sleeping tabs. */
@@ -73,6 +78,11 @@ export class Tab extends EventTarget {
     return !!this.page?.documentURI?.spec.startsWith("about:blocked");
   }
 
+  /** The icon, if it is the one of `url`. While that is on its way, the page before still shows. */
+  get iconOfUrl() {
+    return this.page && addressOf(this.page.currentURI) !== this.url ? "" : this.icon;
+  }
+
   /** The page, by the name that the engine's own parts know. */
   get linkedBrowser() {
     return this.page;
@@ -103,7 +113,8 @@ export class Tabs {
    * @param {Window} window
    * @param {object} events - Called when something changes: onTabs() for the list, onActive()
    *   for which tab is active, onShown() once its page is drawn, onPage(tab) for a tab's
-   *   title, address and so on, onNewPage(tab) when it went to another page,
+   *   title, address and so on, onIcon(tab, urls) when the icon of the page at these addresses
+   *   is known, onNewPage(tab) when it went to another page,
    *   onPopupsBlocked(tab), onDrop(links, principal), onClosed(tab) and onEmptied().
    */
   constructor(window, events) {
@@ -315,6 +326,7 @@ export class Tabs {
       this.#removePage(tab);
     }
     tab.url = url;
+    tab.asked = { url, arrived: false };
     tab.history = tab.state = null;
     if (!tab.page) {
       this.#createPage(tab, { url });
@@ -427,10 +439,17 @@ export class Tabs {
           return;
         }
         if (flags & STATE_START) {
+          // From here on it is where the user went, and not where the address led.
+          if (tab.asked?.arrived && page.browsingContext.currentWindowGlobal?.hasBeenUserGestureActivated) {
+            tab.asked = null;
+          }
           this.#update(tab, { loading: true });
         } else if (flags & STATE_STOP) {
           // A typed address that brought no page isn't the address of the one that still shows.
           const failed = !Components.isSuccessCode(status) && status !== Cr.NS_BINDING_CANCELLED_OLD_LOAD;
+          if (!tab.asked?.arrived && status !== Cr.NS_BINDING_CANCELLED_OLD_LOAD) {
+            tab.asked = null; // it brought no page, such as a download
+          }
           const url = (failed && addressOf(page.currentURI)) || tab.url;
           this.#update(tab, { loading: false, url });
           lazy.Sleep.outOfSight(this, tab);
@@ -447,7 +466,12 @@ export class Tabs {
           // An address the engine refuses outright shows an error without any loading.
           ...(flags & LOCATION_CHANGE_ERROR_PAGE && { loading: progress.isLoadingDocument }),
         });
-        if (!samePage) {
+        if (samePage) {
+          this.#tellIcon(tab);
+        } else {
+          if (tab.asked) {
+            tab.asked.arrived = true;
+          }
           tab.recording.clear();
           this.events.onNewPage(tab);
         }
@@ -479,6 +503,17 @@ export class Tabs {
 
   setIcon(tab, icon) {
     this.#update(tab, { icon });
+    this.#tellIcon(tab);
+    if (tab.asked?.arrived) {
+      tab.asked = null;
+    }
+  }
+
+  #tellIcon(tab) {
+    if (tab.icon) {
+      const urls = [addressOf(tab.page.currentURI), ...(tab.asked?.arrived ? [tab.asked.url] : [])];
+      this.events.onIcon(tab, urls);
+    }
   }
 
   /** A click on its notification, or the page that opened it, brings up a tab. */

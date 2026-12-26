@@ -242,6 +242,57 @@ def test_bookmarks(site):
         assert browser.problems() == []
 
 
+def test_bookmarks_get_the_icon_of_their_own_page(site):
+    """two.html has no icon of its own, and /moved leads to index.html, which has one."""
+    wrong = "data:image/png;base64,AAAA"
+    kept = {"show_bar": True, "bookmarks": [
+        {"title": "Two", "url": site + "two.html", "icon": ""},
+        {"title": "Moved", "url": site + "moved", "icon": wrong},
+        {"title": "Goes on", "url": site + "goes-on.html", "icon": wrong},
+        {"title": "Nothing", "url": site + "nothing", "icon": ""},
+    ]}
+
+    def copy_file(profile):
+        with open(os.path.join(profile, "bookmarks.json"), "w") as file:
+            json.dump(kept, file)
+
+    icons = "[...document.querySelectorAll('.bookmark .icon img')].map(image => image.getAttribute('src'))"
+    with Browser(site + "index.html", before_start=copy_file) as browser:
+        browser.wait_loaded(site + "index.html")
+        browser.wait_js("tyton.tabs.active.icon && document.querySelectorAll('.bookmark').length === 4")
+        icon = browser.value("tyton.tabs.active.icon")
+        # Going from a page to a bookmark doesn't give the bookmark that page's icon
+        browser.click(".bookmark:nth-child(1)")
+        browser.wait_loaded(site + "two.html")
+        time.sleep(0.5)
+        assert browser.value(icons) == [None, wrong, wrong, None]
+        # ... also if it brings no page, and the old one stays
+        browser.js("tyton.tabs.load(tyton.tabs.active, args[0]);", site + "index.html")
+        browser.wait_loaded(site + "index.html")
+        browser.wait_js("tyton.tabs.active.icon")
+        browser.click(".bookmark:nth-child(4)")
+        time.sleep(0.7)
+        assert browser.value(icons) == [None, wrong, wrong, None]
+        # A bookmark that leads to another address gets the icon of the page that comes
+        browser.click(".bookmark:nth-child(2)")
+        browser.wait(lambda: browser.value(icons) == [None, icon, wrong, None], "the icon after a redirect")
+        browser.click(".bookmark:nth-child(3)")
+        browser.wait(lambda: browser.value(icons) == [None, icon, icon, None], "the icon after a page that goes on")
+        # Only the page it leads to, not where the user goes from there
+        browser.click(".bookmark:nth-child(1)")
+        browser.wait_loaded(site + "two.html")
+        time.sleep(0.5)
+        browser.click_in_page("#back")
+        browser.wait_loaded(site + "index.html")
+        browser.wait_js("tyton.tabs.active.icon")
+        # A bookmark made while the next page is on its way doesn't get the last page's icon
+        browser.js("tyton.tabs.load(tyton.tabs.active, args[0]); tyton.toggleBookmark();", site + "two.html?new")
+        browser.wait_loaded(site + "two.html?new")
+        time.sleep(0.5)
+        assert browser.value(icons) == [None, icon, icon, None, None]
+        assert browser.problems() == []
+
+
 def test_closing_the_last_tab_ends_the_program(site):
     with Browser(site + "index.html") as browser:
         browser.wait_loaded(site + "index.html")

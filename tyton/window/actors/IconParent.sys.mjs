@@ -4,6 +4,9 @@
 
 export class IconParent extends JSWindowActorParent {
   receiveMessage({ data: { icon } }) {
+    if (!this.manager.isCurrentGlobal) {
+      return; // the tab shows another page by now
+    }
     const page = this.browsingContext.top.embedderElement;
     const tabs = page?.documentGlobal?.tyton?.tabs;
     const tab = tabs?.forPage(page);

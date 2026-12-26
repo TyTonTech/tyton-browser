@@ -50,6 +50,7 @@ export class BrowserWindow {
       onTabs: () => this.#onTabs(),
       onActive: () => this.#onActive(),
       onPage: tab => this.#onPage(tab),
+      onIcon: ({ icon }, urls) => urls.forEach(url => Bookmarks.setIcon(url, icon)),
       onShown: () => this.#onShown(),
       onNewPage: tab => this.#onNewPage(tab),
       onClosed: tab => this.requests.pageGone(tab, { closed: true }),
@@ -299,9 +300,6 @@ export class BrowserWindow {
   #onPage(tab) {
     Session.changed();
     this.toolbar.showTab(tab);
-    if (tab.icon && tab.url) {
-      Bookmarks.setIcon(tab.url, tab.icon);
-    }
     if (tab === this.tabs.active) {
       if (tab.loading) {
         SpareProcess.expect(); // people who go somewhere often go on from there
@@ -420,9 +418,9 @@ export class BrowserWindow {
   }
 
   toggleBookmark() {
-    const { url, title, icon } = this.tabs.active;
+    const { url, title, iconOfUrl } = this.tabs.active;
     if (url) {
-      Bookmarks.toggle({ url, title, icon });
+      Bookmarks.toggle({ url, title, icon: iconOfUrl });
     }
   }
 

@@ -511,9 +511,16 @@ export class Toolbar {
       item = event.target.closest(".tab, .bookmark");
       startX = event.clientX;
       from = item ? indexOf(item) : 0;
+      // From the start, or a quick hand is over the page before anything is noticed. The item
+      // and not the row, so that a click still says which one was meant.
+      item?.setPointerCapture(event.pointerId);
     });
     row.addEventListener("pointermove", event => {
       if (!item) {
+        return;
+      }
+      if (!(event.buttons & 1)) {
+        finish(); // the button was let go where nobody told the row
         return;
       }
       if (!this.#dragging) {
@@ -522,19 +529,19 @@ export class Toolbar {
         }
         this.#dragging = item;
         item.classList.add("dragging");
-        row.setPointerCapture(event.pointerId);
       }
-      // Swaps with a neighbour once the mouse is past its middle.
+      // Changes places with each neighbour whose middle the mouse is past. The neighbours move,
+      // because an item that is taken out of the row loses the mouse.
       const middle = element => {
         const box = element.getBoundingClientRect();
         return box.left + box.width / 2;
       };
-      const before = item.previousElementSibling;
-      const after = item.nextElementSibling;
-      if (before && event.clientX < middle(before)) {
-        row.insertBefore(item, before);
-      } else if (after && event.clientX > middle(after)) {
-        row.insertBefore(after, item);
+      let neighbour;
+      while ((neighbour = item.previousElementSibling) && event.clientX < middle(neighbour)) {
+        item.after(neighbour);
+      }
+      while ((neighbour = item.nextElementSibling) && event.clientX > middle(neighbour)) {
+        item.before(neighbour);
       }
     });
     const finish = () => {

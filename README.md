@@ -113,7 +113,7 @@ Twitch puts its ads inside the video stream itself, so blocking requests can't r
 
 ## Build it
 
-The engine's source isn't in this repository. TyTon 0.5.1 is made from Firefox 162.0.2, tag
+The engine's source isn't in this repository. TyTon 0.5.2 is made from Firefox 162.0.2, tag
 [`FIREFOX_162_0_2_RELEASE`](https://github.com/mozilla-firefox/firefox/tree/FIREFOX_162_0_2_RELEASE).
 
 1. Get what [Mozilla's guide for Windows](https://firefox-source-docs.mozilla.org/setup/windows_build.html)

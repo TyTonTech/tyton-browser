@@ -19,13 +19,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         """Files, with %PORT% in pages filled in, /members for those who know the password,
-        /kept, which the browser may keep, and /nothing, which has no page to show."""
+        /kept, which the browser may keep, /moved, which is now index.html, and /nothing, which
+        has no page to show."""
         Handler.asked.append(self.headers["Host"].split(":")[0] + self.path)
         if self.path == "/members":
             known = self.headers["Authorization"] == "Basic " + base64.b64encode(b"ann:secret1").decode()
             return self.answer(f"<!doctype html><title>{'members' if known else 'strangers'}</title>", 200 if known else 401)
         if self.path == "/nothing":
             self.send_response(204)
+            return self.end_headers()
+        if self.path == "/moved":
+            self.send_response(302)
+            self.send_header("Location", "/index.html")
             return self.end_headers()
         if self.path == "/kept":
             return self.answer("<!doctype html><title>kept</title>", keep=600)

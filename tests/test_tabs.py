@@ -227,6 +227,38 @@ def test_dragging_a_tab(browser):
     assert active(browser) == 1
 
 
+def open_in_background(browser, site, count):
+    for number in range(1, count + 1):
+        browser.js("tyton.tabs.open({ url: args[0], background: true });", site + f"two.html?{number}")
+    browser.wait_js("tyton.tabs.list.every(tab => !tab.loading)")
+
+
+def test_dragging_a_tab_with_a_fast_and_unsteady_hand(browser, site):
+    open_in_background(browser, site, 4)
+    order = "tyton.tabs.list.map(tab => tab.url.split('?')[1] ?? '0').join('')"
+    shown = "[...document.querySelectorAll('.tab')].map(element => tyton.tabs.list.findIndex(tab => tab.id == element.dataset.id)).join('')"
+    left, right = browser.center(".tab:nth-child(1)"), browser.center(".tab:nth-child(5)")
+
+    def fling(start, end, steps):
+        """The mouse leaves the strip at once, and the window hears of only a few places on its way."""
+        browser.xdo("mousemove", *start, "mousedown", 1)
+        for step in range(1, steps + 1):
+            browser.xdo("mousemove", *(round(a + (b - a) * step / steps) for a, b in zip(start, end)))
+            time.sleep(0.03)
+        browser.xdo("mouseup", 1)
+
+    fling(right, (left[0] - 20, left[1] + 300), 3)
+    browser.wait_js(f"{order} === '40123'")
+    fling(left, (right[0] + 20, right[1]), 1)
+    browser.wait_js(f"{order} === '01234'")
+    assert browser.value(shown) == "01234"
+    # The button was let go outside: the next move over the strip drags nothing.
+    browser.xdo("mousemove", *left, "mousemove", *right)
+    time.sleep(0.2)
+    assert browser.value(order) == "01234"
+    assert browser.value("document.querySelector('.dragging') === null")
+
+
 def test_sleeping_tab_keeps_its_history(browser, site):
     browser.click_in_page("#same")
     browser.wait_loaded(site + "two.html")
