@@ -72,7 +72,8 @@ version stays in `%LOCALAPPDATA%\PersonalBrowser` until you delete it.
 - Security fixes for the engine come from Mozilla and reach you with a new version of TyTon, so
   later than they reach Firefox.
 - The program isn't signed. Updates come from this repository and are checked against GitHub's
-  checksum, so they are as safe as the GitHub account that publishes them.
+  checksum, so they are as safe as the GitHub account that publishes them. Small updates, which
+  only change the window, are also signed with a key that isn't on GitHub.
 - Netflix and other services may refuse a browser that they don't know.
 - Its warnings come from public lists. It doesn't use Google Safe Browsing or Microsoft's
   SmartScreen for websites.
@@ -113,7 +114,7 @@ Twitch puts its ads inside the video stream itself, so blocking requests can't r
 
 ## Build it
 
-The engine's source isn't in this repository. TyTon 0.5.2 is made from Firefox 162.0.2, tag
+The engine's source isn't in this repository. TyTon 0.5.3 is made from Firefox 162.0.2, tag
 [`FIREFOX_162_0_2_RELEASE`](https://github.com/mozilla-firefox/firefox/tree/FIREFOX_162_0_2_RELEASE).
 
 1. Get what [Mozilla's guide for Windows](https://firefox-source-docs.mozilla.org/setup/windows_build.html)
@@ -123,6 +124,13 @@ The engine's source isn't in this repository. TyTon 0.5.2 is made from Firefox 1
    (`./mach build`, then `./mach package`). `tools/build-tyton.ps1` does that with the folders of
    the PC that makes the releases.
 4. `tools/make-release.ps1` makes the three files of a release out of the result.
+
+If only the window changed (`tyton/window`), no build is needed. `tools/make-small-update.py` puts
+the new files into the last built engine, and `make-release.ps1 -Small` makes a release with a
+small update in it, which browsers with that engine fetch instead of the whole version. Small
+updates are signed with a key that isn't in this repository; `launcher/src/update-key.pub` is
+its other half. If such an update never gets as far as looking for the next one, the starter goes
+back to the version before.
 
 A release is also tuned with a recording of the browser at work: `tools/record-profile.py`. Some
 scripts contain the folders of the computers they were written for.

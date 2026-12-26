@@ -28,10 +28,11 @@ const LAST = "tyton.upkeep.last";
 const LAST_TIDY = "idle.lastDailyNotification"; // the engine's own
 
 export const Upkeep = {
-  /** The first look comes when starting is long over. */
+  /** The first look comes when starting is long over, or sooner if it has to show that this version works. */
   start() {
     const look = () => this.look().catch(console.error);
-    setTimeout(look, Services.prefs.getIntPref("tyton.upkeep.first_after", 60_000));
+    const first = Services.prefs.getIntPref("tyton.upkeep.first_after", 60_000);
+    setTimeout(look, lazy.Updates.onTrial ? Math.min(first, 10_000) : first);
     setInterval(look, HOUR * 1000);
   },
 

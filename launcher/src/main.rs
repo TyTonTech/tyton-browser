@@ -4,7 +4,7 @@
 //!   engine-0.5.0\tyton.exe   the browser
 //!
 //! Shortcuts, Windows' settings and other programs only know this one. It starts the newest
-//! version and ends. A new version comes in as another folder while the browser runs, so no
+//! version and ends. (Not if that one came as a small update and never worked: versions.rs.) A new version comes in as another folder while the browser runs, so no
 //! file that is in use has to be replaced, and the next start simply has it.
 //!
 //!   tyton-browser.exe [addresses and files]    starts the browser with them
@@ -12,6 +12,8 @@
 //!   tyton-browser.exe --update 0.5.0           looks for a newer version than the running 0.5.0;
 //!                                              exit code 10: there is one for the next start
 //!   tyton-browser.exe --pack folder file       makes a release's file out of a finished version
+//!   tyton-browser.exe --pack-small folder key file   the same for a small update, signed (small.rs)
+//!   tyton-browser.exe --make-key key           makes the key for that, once
 //!
 //! TyTon up to version 0.4 was a single file, and its update puts this program in the file's
 //! place. There is no browser beside it then, so it fetches the installer, which does the rest.
@@ -19,6 +21,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod package;
+mod small;
 mod system;
 #[cfg(test)]
 mod testing;
@@ -44,10 +47,9 @@ fn main() -> ExitCode {
     let text = |index: usize| given.get(index).and_then(|one| one.to_str()).unwrap_or_default();
     match (text(0), given.len()) {
         ("--update", 2) => update(&program, folder, text(1)),
-        ("--pack", 3) => match package::pack(Path::new(&given[1]), Path::new(&given[2])) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(_) => ExitCode::FAILURE,
-        },
+        ("--pack", 3) => done(package::pack(Path::new(&given[1]), Path::new(&given[2]))),
+        ("--pack-small", 4) => done(small::pack(Path::new(&given[1]), Path::new(&given[2]), Path::new(&given[3]))),
+        ("--make-key", 2) => done(small::make_key(Path::new(&given[1]))),
         ("--after", 2..) => {
             if let Ok(process) = text(1).parse() {
                 system::wait_for_end(process);
@@ -58,8 +60,15 @@ fn main() -> ExitCode {
     }
 }
 
+fn done(result: Result<()>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::FAILURE,
+    }
+}
+
 fn start(folder: &Path, given: &[OsString]) -> ExitCode {
-    for (_, version) in versions::installed(folder) {
+    for (_, version) in versions::to_start(folder) {
         if system::start_browser(&version, given).is_ok() {
             return ExitCode::SUCCESS;
         }
@@ -93,7 +102,10 @@ fn update(program: &Path, folder: &Path, running: &str) -> ExitCode {
     }
     system::stay_in_the_background();
     let running = versions::parse(running);
-    let updated = updates::update(program, &mut system::open);
+    if let Some(running) = running {
+        versions::end_trial(folder, running);
+    }
+    let updated = updates::update(program, small::release_key().as_ref(), &mut system::open);
     versions::remove_old(folder, running);
     updates::remove_leftovers(program);
     updates::remove_installers(&std::env::temp_dir());

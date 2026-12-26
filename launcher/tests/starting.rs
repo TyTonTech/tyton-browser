@@ -127,3 +127,30 @@ fn makes_the_package_for_a_release() {
     assert!(place.run(&["--pack", folder.to_str().unwrap(), package.to_str().unwrap()]).success());
     assert!(package.metadata().unwrap().len() > 50);
 }
+
+#[test]
+fn a_small_update_that_doesnt_work_makes_room_for_the_one_before() {
+    let place = Place::new("trial");
+    place.add("0.5.0", true);
+    place.add("0.5.1", true);
+    std::fs::write(place.0.join("engine-0.5.1/on-trial"), "0").unwrap();
+    let mut started = Vec::new();
+    for _ in 0..4 {
+        assert!(place.run(&[]).success());
+        started.push(place.started().lines().next().unwrap().to_string());
+        std::fs::remove_file(place.0.join("started")).unwrap();
+    }
+    assert_eq!(started, ["0.5.1", "0.5.1", "0.5.0", "0.5.0"]);
+}
+
+#[test]
+fn the_first_look_for_updates_shows_that_a_small_update_works() {
+    let place = Place::new("proven");
+    place.add("0.5.0", true);
+    place.add("0.5.1", true);
+    let trial = place.0.join("engine-0.5.1/on-trial");
+    std::fs::write(&trial, "1").unwrap();
+    place.run(&["--update", "0.5.1"]);
+    assert!(!trial.exists());
+    assert!(!place.0.join("engine-0.5.0").exists());
+}

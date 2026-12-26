@@ -5,18 +5,22 @@ use std::io::{Error, ErrorKind, Read, Result, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
+use ed25519_dalek::VerifyingKey;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::package::unpack;
+use crate::small;
 use crate::versions::{self, Version};
 
 const NEWEST_RELEASE: &str = "https://api.github.com/repos/TyTonTech/tyton-browser/releases/latest";
 /// Every release's files are below this address. Nothing is downloaded from anywhere else.
 const DOWNLOADS: &str = "https://github.com/TyTonTech/tyton-browser/releases/download/";
 /// The files of a release: this program, the browser as package.rs packs it, and the installer.
+/// If only the window is new, there is also a small update as small.rs packs it.
 const STARTER: &str = "tyton-browser.exe";
 const ENGINE_PACKAGE: &str = "tyton-engine.tar.zst";
+const SMALL_UPDATE: &str = "tyton-small-update.bin";
 const INSTALLER: &str = "TyTon-Browser-Setup.exe";
 /// Far more than a version needs; anything bigger isn't one.
 const LARGEST_DOWNLOAD: u64 = 500 * 1024 * 1024;
@@ -25,6 +29,7 @@ const LARGEST_DOWNLOAD: u64 = 500 * 1024 * 1024;
 struct Release {
     version: Version,
     engine: File,
+    small: Option<File>,
     starter: Option<File>,
 }
 
@@ -55,16 +60,28 @@ pub type Open<'a> = dyn FnMut(&str) -> Result<Box<dyn Read>> + 'a;
 
 /// Puts the newest release beside the versions that are there, and replaces this program if that
 /// has changed too. What runs goes on running; the next start uses the new version.
-pub fn update(program: &Path, open: &mut Open) -> Result<()> {
+/// `key` is the one that small updates are signed with.
+pub fn update(program: &Path, key: Option<&VerifyingKey>, open: &mut Open) -> Result<()> {
     let folder = program.parent().ok_or(ErrorKind::NotFound)?;
     let Some(release) = parse(&newest_release(open)?) else {
         return Ok(());
     };
-    let newest = versions::installed(folder).first().map(|(version, _)| *version);
+    let installed = versions::installed(folder);
+    let newest = installed.first().map(|(version, _)| *version);
     if newest > Some(release.version) {
         return Ok(());
     }
-    if newest < Some(release.version) {
+    let is_small = |(_, newest): &(Version, PathBuf)| {
+        let (Some(small), Some(key)) = (&release.small, key) else {
+            return false;
+        };
+        update_small(folder, newest, release.version, small, key, open).is_ok()
+    };
+    if newest < Some(release.version)
+        && versions::given_up(folder) != Some(release.version)
+        && !installed.first().is_some_and(is_small)
+    {
+        // Another engine than the installed one, or the small update didn't work out.
         let package = Download::new(&release.engine, folder.join("download.tmp"), open, &Progress::default())?;
         unpack(&package.path, &versions::folder_of(folder, release.version))?;
     }
@@ -75,6 +92,12 @@ pub fn update(program: &Path, open: &mut Open) -> Result<()> {
         }
         _ => Ok(()),
     }
+}
+
+/// Makes the new version out of the installed one and a small download.
+fn update_small(folder: &Path, installed: &Path, version: Version, file: &File, key: &VerifyingKey, open: &mut Open) -> Result<()> {
+    let package = Download::new(file, folder.join("download.tmp"), open, &Progress::default())?;
+    small::unpack(&std::fs::read(&package.path)?, key, version, installed, &versions::folder_of(folder, version))
 }
 
 /// Fetches the newest release's installer into a folder.
@@ -110,6 +133,7 @@ fn parse(release: &Value) -> Option<Release> {
     Some(Release {
         version: versions::parse(release["tag_name"].as_str()?)?,
         engine: find(release, ENGINE_PACKAGE)?,
+        small: find(release, SMALL_UPDATE),
         starter: find(release, STARTER),
     })
 }
@@ -168,7 +192,7 @@ impl Drop for Download {
     }
 }
 
-fn checksum_of(path: &Path) -> Result<String> {
+pub fn checksum_of(path: &Path) -> Result<String> {
     let mut hash = Sha256::new();
     let mut file = std::fs::File::open(path)?;
     let mut buffer = vec![0; 1 << 16];
@@ -180,7 +204,7 @@ fn checksum_of(path: &Path) -> Result<String> {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -285,7 +309,7 @@ mod tests {
     }
 
     fn look(folder: &Folder, page: &mut Page) -> Result<()> {
-        update(&folder.path.join(STARTER), &mut |address| page.open(address))
+        update(&folder.path.join(STARTER), None, &mut |address| page.open(address))
     }
 
     #[test]
@@ -306,6 +330,55 @@ mod tests {
         folder.write("other.old-1", "not ours");
         remove_leftovers(&folder.path.join(STARTER));
         assert_eq!(folder.names(), ["engine-0.5.0", "engine-0.5.1", "other.old-1", STARTER]);
+    }
+
+    /// 0.5.0 is installed, and 0.5.1 is out as a small update and as a whole.
+    fn small_release(name: &str) -> (Folder, Page, VerifyingKey) {
+        let folder = installed(name);
+        folder.write("engine-0.5.0/xul.dll", "library");
+        folder.write("engine-0.5.0/omni.ja", &format!("window one{}", small::ENGINES_PART));
+        let (small, key) = small::made(&folder, "0.5.1", "window two", &|_| {});
+        let package = packed(&folder, "all of it");
+        let page = Page::new("0.5.1", &[(ENGINE_PACKAGE, &package), (STARTER, b"starter one"), (SMALL_UPDATE, &small)]);
+        (folder, page, key)
+    }
+
+    #[test]
+    fn a_small_update_is_enough_if_the_engine_is_the_same() {
+        let (folder, mut page, key) = small_release("small-update");
+        update(&folder.path.join(STARTER), Some(&key), &mut |address| page.open(address)).unwrap();
+        assert_eq!(page.asked, ["latest", SMALL_UPDATE]);
+        assert_eq!(folder.names(), ["engine-0.5.0", "engine-0.5.1", STARTER]);
+        assert!(folder.read("engine-0.5.1/omni.ja").starts_with("window two"));
+        assert_eq!(folder.read("engine-0.5.1/on-trial"), "0");
+    }
+
+    #[test]
+    fn where_the_small_update_doesnt_fit_the_whole_version_comes() {
+        let (other_engine, mut page, key) = small_release("small-other-engine");
+        other_engine.write("engine-0.5.0/xul.dll", "another library");
+        update(&other_engine.path.join(STARTER), Some(&key), &mut |address| page.open(address)).unwrap();
+        assert_eq!(page.asked, ["latest", SMALL_UPDATE, ENGINE_PACKAGE]);
+        assert_eq!(other_engine.names(), ["engine-0.5.0", "engine-0.5.1", STARTER]);
+        assert_eq!(other_engine.read(&format!("engine-0.5.1/{ENGINE}")), "all of it");
+        assert!(!other_engine.path.join("engine-0.5.1/on-trial").exists());
+
+        let (other_key, mut page, _) = small_release("small-other-key");
+        let (_, key) = small::made(&other_key, "0.5.1", "window two", &|_| {});
+        update(&other_key.path.join(STARTER), Some(&key), &mut |address| page.open(address)).unwrap();
+        assert_eq!(other_key.read(&format!("engine-0.5.1/{ENGINE}")), "all of it");
+    }
+
+    #[test]
+    fn a_version_that_was_given_up_doesnt_come_back() {
+        let (folder, mut page, key) = small_release("small-given-up");
+        folder.write("given-up", "0.5.1");
+        update(&folder.path.join(STARTER), Some(&key), &mut |address| page.open(address)).unwrap();
+        assert_eq!(page.asked, ["latest"]);
+        // The one after it does.
+        folder.write("given-up", "0.5.0");
+        update(&folder.path.join(STARTER), Some(&key), &mut |address| page.open(address)).unwrap();
+        assert!(folder.path.join("engine-0.5.1").exists());
     }
 
     #[test]
@@ -334,7 +407,7 @@ mod tests {
     #[test]
     fn no_connection_changes_nothing() {
         let folder = installed("offline");
-        assert!(update(&folder.path.join(STARTER), &mut |_| Err(ErrorKind::TimedOut.into())).is_err());
+        assert!(update(&folder.path.join(STARTER), None, &mut |_| Err(ErrorKind::TimedOut.into())).is_err());
         assert_eq!(folder.names(), ["engine-0.5.0", STARTER]);
     }
 

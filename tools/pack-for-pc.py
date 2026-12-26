@@ -15,7 +15,7 @@ SOURCE = "/home/user/mozilla-firefox/firefox"
 FOR_PC = "/mnt/project-files/tyton-engine/for-pc"
 PACKAGE = f"{FOR_PC}/tyton-source.zip"
 SCRIPTS = ["tools/unpack-on-pc.py", "tools/build-tyton.ps1", "tools/check-on-pc.py", "tests/connection.py",
-           "tools/measure-on-pc.py", "tools/profile-summary.py", "tools/profile-tree.py", "tools/record-profile.py", "tools/record-webgl.html", "tools/kinds.html", "tools/profile-fits.py", "tools/weigh-profile.py", "tools/mix.py", "tools/look-on-pc.py", "tools/features-on-pc.py", "tools/endure-on-pc.py", "tools/in-ram.py", "tools/make-release.ps1", "tools/test-first-start.py", "tools/compare/compare.ps1", "tools/compare/devtools.ps1"]
+           "tools/measure-on-pc.py", "tools/profile-summary.py", "tools/profile-tree.py", "tools/record-profile.py", "tools/record-webgl.html", "tools/kinds.html", "tools/profile-fits.py", "tools/weigh-profile.py", "tools/mix.py", "tools/look-on-pc.py", "tools/features-on-pc.py", "tools/new-window-old-engine.py", "tools/endure-on-pc.py", "tools/in-ram.py", "tools/make-release.ps1", "tools/test-first-start.py", "tools/test-small-update.py", "tools/compare/compare.ps1", "tools/compare/devtools.ps1"]
 
 changed = subprocess.run(["git", "diff", "--name-only"], cwd=SOURCE, capture_output=True, text=True, check=True).stdout.split()
 version = subprocess.run(["git", "describe", "--tags", "--exact-match", "--match", "FIREFOX_*_RELEASE", "HEAD"],

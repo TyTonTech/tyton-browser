@@ -1,46 +1,54 @@
 //! A version of the browser as one file: its folder, packed with tar and zstd.
 
 use std::fs::File;
-use std::io::{Error, ErrorKind, Result};
+use std::io::{Error, ErrorKind, Result, Write};
 use std::path::Path;
 
 use crate::versions::ENGINE;
 
 /// How far back the packing looks for repetitions: 128 MB. Unpacking needs that much memory.
-const WINDOW: u32 = 27;
+pub const WINDOW: u32 = 27;
 
 pub fn pack(folder: &Path, package: &Path) -> Result<()> {
-    let mut packed = zstd::Encoder::new(File::create(package)?, 19)?;
+    write(folder, File::create(package)?)?.sync_all()
+}
+
+/// Packs a folder into anything that can be written to, and gives that back.
+pub fn write<To: Write>(folder: &Path, to: To) -> Result<To> {
+    let mut packed = zstd::Encoder::new(to, 19)?;
     packed.long_distance_matching(true)?;
     packed.window_log(WINDOW)?;
     let mut files = tar::Builder::new(packed);
     files.append_dir_all(".", folder)?;
-    files.into_inner()?.finish()?.sync_all()
+    files.into_inner()?.finish()
 }
 
 /// Makes `target` out of a package: completely, or not at all.
 pub fn unpack(package: &Path, target: &Path) -> Result<()> {
+    completely(target, |folder| {
+        let mut files = zstd::Decoder::new(File::open(package)?)?;
+        files.window_log_max(WINDOW)?;
+        tar::Archive::new(files).unpack(folder)?;
+        match folder.join(ENGINE).is_file() {
+            true => Ok(()),
+            false => Err(Error::new(ErrorKind::InvalidData, "the browser is missing")),
+        }
+    })
+}
+
+/// Lets `make` fill a folder with another name, which becomes `target` if all went well.
+pub fn completely(target: &Path, make: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
     let mut unfinished = target.as_os_str().to_owned();
     unfinished.push(".new");
     let unfinished = Path::new(&unfinished);
-    let result = unpack_files(package, unfinished).and_then(|()| std::fs::rename(unfinished, target));
+    if unfinished.exists() {
+        std::fs::remove_dir_all(unfinished)?;
+    }
+    let result = make(unfinished).and_then(|()| std::fs::rename(unfinished, target));
     if result.is_err() {
         let _ = std::fs::remove_dir_all(unfinished);
     }
     result
-}
-
-fn unpack_files(package: &Path, folder: &Path) -> Result<()> {
-    if folder.exists() {
-        std::fs::remove_dir_all(folder)?;
-    }
-    let mut files = zstd::Decoder::new(File::open(package)?)?;
-    files.window_log_max(WINDOW)?;
-    tar::Archive::new(files).unpack(folder)?;
-    match folder.join(ENGINE).is_file() {
-        true => Ok(()),
-        false => Err(Error::new(ErrorKind::InvalidData, "the browser is missing")),
-    }
 }
 
 #[cfg(test)]

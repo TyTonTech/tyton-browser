@@ -203,7 +203,14 @@ mod here {
 
     pub fn stay_in_the_background() {}
 
-    pub fn open(_address: &str) -> Result<Box<dyn Read>> {
-        Err(ErrorKind::Unsupported.into())
+    /// Only for tests that say where to look instead of on the internet.
+    pub fn open(address: &str) -> Result<Box<dyn Read>> {
+        let server = std::env::var("TYTON_TEST_SERVER").map_err(|_| ErrorKind::Unsupported)?;
+        let address = address.replace("https://api.github.com", &server).replace("https://github.com", &server);
+        let answer = Command::new("curl").args(["--silent", "--fail", &address]).output()?;
+        match answer.status.success() {
+            true => Ok(Box::new(std::io::Cursor::new(answer.stdout))),
+            false => Err(ErrorKind::NotFound.into()),
+        }
     }
 }

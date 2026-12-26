@@ -7,8 +7,10 @@ printers       Windows' printers, the preview with each of them, and a page as a
 notification   a website's notification arrives in the corner of the screen, with TyTon's name and icon, and a click
                on it brings up its tab. Uses the mouse for a moment
 program        a link that another program opens asks first, and names that program
+tabs           a tab changes its place when the mouse drags it, slowly, fast and off the strip. Uses the mouse for
+               some seconds; whoever sits at the PC shouldn't touch theirs meanwhile. Only when asked for by name
 download       a file goes to the downloads folder (here one of the test's own) and is marked as from the internet
-Without any part: all of these. Writes results.json and pictures into the folder; look at the pictures, they are half
+Without any part: all of these but tabs. Writes results.json and pictures into the folder; look at the pictures, they are half
 of the check. Starts the program with an empty profile. Needs connection.py and check-on-pc.py beside it.
 """
 
@@ -246,6 +248,76 @@ def notification(browser):
         time.sleep(2)
     result["active tab after the click"] = browser.value("tyton.tabs.list.indexOf(tyton.tabs.active)")
     result["events"] = told(browser)
+    browser.js("for (const tab of tyton.tabs.list.slice(1)) { await tyton.tabs.close(tab); }")
+    return result
+
+
+def tabs(browser):
+    """Drags with Windows' real mouse. For each drag: the order before was 01234."""
+    class Point(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+    def place(number):
+        return browser.value("""(() => { const box = document.querySelectorAll(".tab")[args[0]].getBoundingClientRect();
+          return [window.mozInnerScreenX + box.left + box.width / 2, window.mozInnerScreenY + box.top + box.height / 2].map(side => Math.round(side * window.devicePixelRatio)); })()""", number)
+
+    def drag(start, end, steps, wait):
+        user32.SetCursorPos(*start)
+        time.sleep(0.3)
+        user32.WindowFromPoint.argtypes, user32.WindowFromPoint.restype = [Point], ctypes.c_void_p
+        user32.GetAncestor.argtypes, user32.GetAncestor.restype = [ctypes.c_void_p, ctypes.c_uint], ctypes.c_void_p
+        user32.GetCursorPos(ctypes.byref(at_now := Point()))
+        below = user32.GetAncestor(user32.WindowFromPoint(at_now), 2)
+        if below != browser.handle.value or abs(at_now.x - start[0]) > 2:
+            raise RuntimeError("Another window is under the mouse, or somebody moves it: nothing was clicked")
+        user32.mouse_event(2, 0, 0, 0, 0)
+        time.sleep(wait)
+        for step in range(1, steps + 1):
+            user32.SetCursorPos(*(round(a + (b - a) * step / steps) for a, b in zip(start, end)))
+            time.sleep(0.01)
+        time.sleep(0.1)
+        user32.mouse_event(4, 0, 0, 0, 0)
+        time.sleep(0.5)
+
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except OSError:
+        pass  # it is aware already
+    order = "tyton.tabs.list.map(tab => tab.url.split('?')[1] ?? '0').join('')"
+    at, result = Point(), {}
+    user32.GetCursorPos(ctypes.byref(at))
+    try:
+        # name: from which tab to which, how far down it goes, in how many steps, how long the button waits
+        for name, (start, end, down, steps, wait) in {
+            "active tab to the right": (0, 4, 0, 60, 0.1), "other tab to the left": (4, 0, 0, 60, 0.1),
+            "after a long press": (3, 0, 0, 60, 1), "at once": (4, 0, 0, 60, 0), "fast": (4, 0, 0, 3, 0),
+            "slowly over the page": (4, 0, 150, 60, 0.1), "fast over the page": (0, 4, 150, 4, 0),
+        }.items():
+            browser.open(browser.site)
+            browser.js("""
+              const [first] = [tyton.tabs.active];
+              for (const tab of [...tyton.tabs.list]) { if (tab !== first) { await tyton.tabs.close(tab, { ask: false }); } }
+              for (let one = 1; one < 5; one++) { tyton.tabs.open({ url: args[0] + "?" + one, background: true }); }
+              window.seen = [];
+              if (!window.watched) {
+                window.watched = true;
+                for (const type of ["pointerdown", "mousedown", "pointermove", "pointerup", "pointercancel", "lostpointercapture", "dragstart", "blur", "focus"]) {
+                  window.addEventListener(type, event => {
+                    if (window.seen.at(-1)?.[0] === type) { window.seen.at(-1)[1]++; } else { window.seen.push([type, 1]); }
+                  }, true);
+                }
+              }""", browser.site)
+            browser.wait_js("tyton.tabs.list.every(tab => !tab.loading)")
+            time.sleep(0.5)
+            (x, y), (to, _) = place(start), place(end)
+            drag((x, y), (to + (15 if end > start else -15), y + down), steps, wait)
+            wanted = list("01234")
+            wanted.insert(end, wanted.pop(start))
+            got = browser.value(order)
+            result[name] = {"works": got == "".join(wanted), "order": got, "events": browser.value("window.seen.map(one => one.join(' ')).join(', ')")}
+    finally:
+        user32.mouse_event(4, 0, 0, 0, 0)
+        user32.SetCursorPos(at.x, at.y)
     browser.js("for (const tab of tyton.tabs.list.slice(1)) { await tyton.tabs.close(tab); }")
     return result
 
