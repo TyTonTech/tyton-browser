@@ -6,6 +6,8 @@ and an updater of its own. Versions up to 0.4 used Microsoft's WebView2.
 
 TyTon Browser is a separate project. It isn't made, supported or endorsed by Mozilla.
 
+![TyTon Browser's dark window with one tab open on NASA's Earth page. The shield button beside the address bar shows 3 blocked requests.](docs/screenshot.png)
+
 ## Get it
 
 **[Download the installer](https://github.com/TyTonTech/tyton-browser/releases/latest/download/TyTon-Browser-Setup.exe)**
