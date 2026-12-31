@@ -156,7 +156,10 @@ export const App = {
    * @param {number} [first.active] - Which of them shows.
    */
   openWindow(first = {}) {
-    connect(first.tabs?.[first.active ?? 0]?.url ?? HOME_URL);
+    const tab = first.tabs?.[first.active ?? 0];
+    if (!tab?.vpn) {
+      connect(tab?.url ?? HOME_URL);
+    }
     const features = "chrome,dialog=no,all,resizable";
     return Services.ww.openWindow(null, WINDOW_URL, "_blank", features, { wrappedJSObject: first });
   },

@@ -150,6 +150,14 @@ pref("tyton.sleep.tidy_after", 15);
 // engine's own test versions do. Otherwise it's five minutes.
 pref("javascript.options.compact_on_user_inactive_delay", 15000);
 
+// ---- VPN tabs (Vpn.sys.mjs) ----
+
+// The program that connects them (vpn/ in TyTon's source), as a file of one of TyTon's releases.
+pref("tyton.vpn.program", '{"address": "https://github.com/TyTonTech/tyton-browser/releases/download/v0.5.4/tyton-vpn.exe", "sha256": "415f24cc8642cc10d1b0b13ee447b3181742ecc47efb59ab0cefdf7cf13da279"}');
+// Seconds that connecting may take without any progress, and that it stays after the last tab.
+pref("tyton.vpn.patience", 90);
+pref("tyton.vpn.stay", 60);
+
 // ---- Other memory ----
 
 // Keys for connecting to a server again without the whole greeting. Each connection uses one up.

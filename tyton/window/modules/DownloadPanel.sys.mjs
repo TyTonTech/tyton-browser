@@ -7,6 +7,8 @@
  * (toolkit/components/downloads); all windows show the same list.
  */
 
+import { Vpn } from "resource://tyton/modules/Vpn.sys.mjs";
+
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
   DownloadUtils: "resource://gre/modules/DownloadUtils.sys.mjs",
@@ -72,7 +74,10 @@ export class DownloadPanel {
       }
     });
     row.querySelector(".folder").addEventListener("click", () => download.showContainingDirectory().catch(console.error));
-    row.querySelector(".again").addEventListener("click", () => download.start().catch(() => {}));
+    row.querySelector(".again").addEventListener("click", () => {
+      Vpn.prepareAgain(download);
+      download.start().catch(() => {});
+    });
     row.querySelector(".remove").addEventListener("click", () => this.#remove(download));
     this.#rows.set(download, row);
     this.list.prepend(row);

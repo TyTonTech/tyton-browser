@@ -114,7 +114,7 @@ async function save({ askPages = false } = {}) {
 
 /** A tab as Tabs.open can open it again. */
 async function describe(tabs, tab, askPages) {
-  const { url, title, icon } = tab;
+  const { url, title, icon, vpn } = tab;
   let history = tabs.historyOf(tab);
   const state = tab.page && askPages ? await lazy.Sleep.stateOf(tab.page) : tab.state;
   if (history) {
@@ -122,7 +122,7 @@ async function describe(tabs, tab, askPages) {
     const first = Math.max(0, index - 1 - HISTORY_KEPT);
     history = { entries: entries.slice(first, index + HISTORY_KEPT), index: index - first };
   }
-  return { url, title, icon, history, state, asleep: true };
+  return { url, title, icon, vpn, history, state, asleep: true };
 }
 
 /** Many logins are cookies that only last until the browser ends. */

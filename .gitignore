@@ -3,3 +3,4 @@ __pycache__/
 .pytest_cache/
 /launcher/target/
 /tools/films
+/vpn/target/

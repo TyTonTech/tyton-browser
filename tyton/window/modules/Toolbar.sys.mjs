@@ -7,6 +7,7 @@
 import { Bookmarks } from "resource://tyton/modules/Bookmarks.sys.mjs";
 import { Shield } from "resource://tyton/modules/Shield.sys.mjs";
 import { Updates } from "resource://tyton/modules/Updates.sys.mjs";
+import { Vpn } from "resource://tyton/modules/Vpn.sys.mjs";
 import { QUIET_TIME } from "resource://tyton/modules/RequestBar.sys.mjs";
 import { websiteIn } from "resource://tyton/modules/Address.sys.mjs";
 
@@ -51,6 +52,10 @@ export class Toolbar {
     $("star").addEventListener("click", () => tyton.toggleBookmark());
     $("update").addEventListener("click", () => Updates.restart().catch(console.error));
     $("options").addEventListener("click", () => tyton.menus.openForBrowser());
+    $("vpn").addEventListener("click", () => {
+      const { active } = tyton.tabs;
+      tyton.tabs.setVpn(active, !active.vpn).catch(console.error);
+    });
     $("shield").addEventListener("click", () => {
       Shield.setOn(tyton.tabs.active, !Shield.isOnFor(tyton.tabs.active));
     });
@@ -199,6 +204,7 @@ export class Toolbar {
     reload.title = tab.loading ? "Stop (Esc)" : "Reload (F5)";
     this.$("insecure").hidden = !this.#insecure(tab);
     this.showShield(tab);
+    this.showVpn(tab);
     this.#showProgress(tab);
     this.$("crashed").hidden = !tab.crashed;
     if (tab.stopped && this.$("stopped").hidden) {
@@ -259,6 +265,25 @@ export class Toolbar {
       shield.title = `Ad blocker is on: ${blocked} blocked on this page. Click to turn it off for this site.${MORE}`;
     } else {
       shield.title = `Ad blocker is off for this site. Click to turn it back on.${MORE}`;
+    }
+  }
+
+  showVpn({ vpn }) {
+    const button = this.$("vpn");
+    const { state, progress } = Vpn;
+    button.classList.toggle("on", vpn);
+    button.classList.toggle("connecting", vpn && state === "connecting");
+    button.classList.toggle("failed", vpn && state === "failed");
+    button.setAttribute("aria-pressed", vpn);
+    this.$("vpn-progress").textContent = vpn && state === "connecting" ? `${progress}%` : "";
+    if (!vpn) {
+      button.title = "VPN: hides your address from the websites in this tab. Slower, and you'll be signed out here. Click to turn it on.";
+    } else if (state === "connecting") {
+      button.title = "The VPN is connecting. Click to turn it off for this tab.";
+    } else if (state === "failed") {
+      button.title = "The VPN isn't connected, so nothing is loaded in this tab. Click to turn it off.";
+    } else {
+      button.title = "VPN is on: websites in this tab don't see your address. Click to turn it off.";
     }
   }
 
@@ -389,6 +414,7 @@ export class Toolbar {
     element.classList.toggle("active", active);
     element.classList.toggle("asleep", tab.asleep);
     element.classList.toggle("asking", !!tab.asking);
+    element.classList.toggle("vpn", tab.vpn);
     element.classList.toggle("audible", tab.audible || tab.muted);
     element.classList.toggle("muted", tab.muted);
     element.querySelector(".sound").title = tab.muted ? "Unmute this tab" : "Mute this tab";

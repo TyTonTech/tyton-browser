@@ -21,6 +21,7 @@ import { SpareProcess } from "resource://tyton/modules/SpareProcess.sys.mjs";
 import { Tabs } from "resource://tyton/modules/Tabs.sys.mjs";
 import { Toolbar } from "resource://tyton/modules/Toolbar.sys.mjs";
 import { Updates } from "resource://tyton/modules/Updates.sys.mjs";
+import { Vpn } from "resource://tyton/modules/Vpn.sys.mjs";
 import { HOME_URL, checkLink, toAddress } from "resource://tyton/modules/Address.sys.mjs";
 
 const lazy = {};
@@ -91,6 +92,8 @@ export class BrowserWindow {
     Bookmarks.load();
     this.shieldChanged = () => this.toolbar.showShield(this.tabs.active);
     Shield.listeners.add(this.shieldChanged);
+    this.vpnChanged = () => this.#onVpn();
+    Vpn.listeners.add(this.vpnChanged);
     this.updateReady = () => this.toolbar.showUpdate(Updates.ready);
     Updates.listeners.add(this.updateReady);
     this.updateReady();
@@ -119,6 +122,8 @@ export class BrowserWindow {
     this.downloads.stop();
     Bookmarks.listeners.delete(this.bookmarksChanged);
     Shield.listeners.delete(this.shieldChanged);
+    Vpn.listeners.delete(this.vpnChanged);
+    this.tabs.list.forEach(tab => Vpn.release(tab));
     Updates.listeners.delete(this.updateReady);
     this.window.browserDOMWindow = null;
     Session.changed();
@@ -280,6 +285,31 @@ export class BrowserWindow {
     tab.dialogs?.pageGone();
   }
 
+  #onVpn() {
+    this.toolbar.showVpn(this.tabs.active);
+    for (const tab of this.tabs.list) {
+      if (tab.vpn && Vpn.state === "failed") {
+        this.#offerWithoutVpn(tab).catch(console.error);
+      } else {
+        this.requests.withdraw(tab, "vpn");
+      }
+    }
+  }
+
+  async #offerWithoutVpn(tab) {
+    const answer = await this.requests.ask(tab, {
+      id: "vpn",
+      text: "The VPN isn't connected, so nothing is loaded in this tab.",
+      buttons: [["Try again", "again"], ["Turn the VPN off", "off"]],
+      stays: true,
+    });
+    if (answer === "again") {
+      this.tabs.reload(tab);
+    } else if (answer === "off") {
+      await this.tabs.setVpn(tab, false);
+    }
+  }
+
   async #offerPopups(tab) {
     const blocker = tab.page.popupAndRedirectBlocker;
     const count = blocker.getBlockedPopupCount();
@@ -386,7 +416,7 @@ export class BrowserWindow {
     checkLink(url, principal);
     const load = { triggeringPrincipal: principal, referrerInfo };
     if (where === "window") {
-      App.openWindow({ tabs: [{ url, load }] });
+      App.openWindow({ tabs: [{ url, load, vpn: this.tabs.active.vpn }] });
     } else {
       this.tabs.open({ url, load, opener: this.tabs.active, background: where === "tab" });
     }

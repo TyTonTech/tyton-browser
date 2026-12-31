@@ -323,7 +323,8 @@ svg {
   fill: currentColor;
 }
 
-#shield {
+#shield,
+#vpn {
   display: flex;
   justify-content: center;
   gap: 5px;
@@ -334,14 +335,29 @@ svg {
   font-variant-numeric: tabular-nums;
 }
 
-#shield.on {
+#shield.on,
+#vpn.on {
   color: var(--accent);
 }
 
 #shield:not(.on) .check,
 #shield:not(.off) .slash,
-#blocked:empty {
+#blocked:empty,
+#vpn-progress:empty {
   display: none;
+}
+
+#vpn.failed {
+  color: var(--warning);
+}
+
+/* A line below the tabs whose pages come through the VPN. */
+.tab.vpn::before {
+  content: "";
+  position: absolute;
+  inset: auto 10px 2px;
+  border-bottom: 2px solid var(--accent);
+  border-radius: 1px;
 }
 
 #update {

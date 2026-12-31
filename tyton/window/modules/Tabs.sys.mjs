@@ -11,6 +11,8 @@
  */
 
 import { Shield } from "resource://tyton/modules/Shield.sys.mjs";
+import { Vpn } from "resource://tyton/modules/Vpn.sys.mjs";
+import { VPN_CONTAINER } from "resource://tyton/modules/VpnContainer.sys.mjs";
 
 const lazy = {};
 ChromeUtils.defineESModuleGetters(lazy, {
@@ -57,6 +59,8 @@ export class Tab extends EventTarget {
   /** What else a sleeping tab's page gets back, see Sleep.stateOf. */
   state = null;
   crashed = false;
+  /** Whether everything it loads goes through the VPN. */
+  vpn = false;
   audible = false;
   muted = false;
   /** Which of its windows use the camera and the like now: inner window id -> { uses, stop }. */
@@ -176,10 +180,16 @@ export class Tabs {
    * @param {object} [options.history] - Its back and forward pages, from `historyOf`.
    * @param {object} [options.state] - What else its page gets back, see Sleep.stateOf.
    * @param {boolean} [options.asleep] - Loads only once the tab shows, as it does with history.
+   * @param {boolean} [options.vpn] - Whether it is a VPN tab. Otherwise it is one if its opener is.
    * @param {nsIOpenWindowInfo} [options.openWindowInfo] - Set when a page opened it.
    */
-  open({ url = "", load, opener = null, index, background = false, history = null, state = null, asleep = false, title = "", icon = "", openWindowInfo, name } = {}) {
-    const tab = Object.assign(new Tab(), { url, title, icon, opener, history, state, documentGlobal: this.window });
+  open({ url = "", load, opener = null, index, background = false, history = null, state = null, asleep = false, title = "", icon = "", vpn, openWindowInfo, name } = {}) {
+    // A page that another one opened belongs to the same container, or the engine wouldn't let them talk.
+    vpn = openWindowInfo ? openWindowInfo.originAttributes.userContextId === VPN_CONTAINER : (vpn ?? opener?.vpn ?? false);
+    const tab = Object.assign(new Tab(), { url, title, icon, opener, history, state, vpn, documentGlobal: this.window });
+    if (vpn) {
+      Vpn.use(tab);
+    }
     this.list.splice(index ?? this.#indexAfter(opener), 0, tab);
     if (openWindowInfo) {
       this.#createPage(tab, { openWindowInfo, name, remoteType: opener?.page?.remoteType });
@@ -200,20 +210,15 @@ export class Tabs {
     if (tab.closing) {
       return;
     }
-    if (ask && tab.page?.isRemoteBrowser && tab.page.hasBeforeUnload) {
-      tab.closing = true;
-      const { permitUnload } = await tab.page.asyncPermitUnload();
-      tab.closing = false;
-      if (!permitUnload) {
-        return;
-      }
+    if (ask && !(await this.#mayLeave(tab))) {
+      return;
     }
     const index = this.list.indexOf(tab);
     if (index < 0) {
       return;
     }
     if (tab.url && !tab.url.startsWith("about:blank")) {
-      this.closed.push({ index, title: tab.title, icon: tab.icon, url: tab.url, history: this.historyOf(tab) });
+      this.closed.push({ index, title: tab.title, icon: tab.icon, url: tab.url, vpn: tab.vpn, history: this.historyOf(tab) });
       this.closed.splice(0, this.closed.length - CLOSED_TABS_KEPT);
     }
     const next = tab === this.active ? this.#successor(tab) : null;
@@ -226,8 +231,20 @@ export class Tabs {
     }
     this.list.splice(this.list.indexOf(tab), 1);
     this.#removePage(tab);
+    Vpn.release(tab);
     this.events.onClosed(tab);
     this.events.onTabs();
+  }
+
+  /** Asks the page, if it wants that, whether the user stays. */
+  async #mayLeave(tab) {
+    if (!tab.page?.isRemoteBrowser || !tab.page.hasBeforeUnload) {
+      return true;
+    }
+    tab.closing = true;
+    const { permitUnload } = await tab.page.asyncPermitUnload();
+    tab.closing = false;
+    return permitUnload;
   }
 
   reopen() {
@@ -322,6 +339,9 @@ export class Tabs {
 
   /** Loads an address in a tab. */
   load(tab, url, options = {}) {
+    if (tab.vpn) {
+      Vpn.connect(); // again, if it had failed
+    }
     if (tab.crashed) {
       this.#removePage(tab);
     }
@@ -341,6 +361,9 @@ export class Tabs {
   }
 
   reload(tab, { fresh = false } = {}) {
+    if (tab.vpn) {
+      Vpn.connect();
+    }
     if (tab.crashed || !tab.page) {
       if (tab.url) {
         this.load(tab, tab.url);
@@ -348,14 +371,42 @@ export class Tabs {
       return;
     }
     const { LOAD_FLAGS_NONE, LOAD_FLAGS_BYPASS_CACHE, LOAD_FLAGS_BYPASS_PROXY } = Ci.nsIWebNavigation;
-    tab.page.reloadWithFlags(fresh ? LOAD_FLAGS_BYPASS_CACHE | LOAD_FLAGS_BYPASS_PROXY : LOAD_FLAGS_NONE);
+    tab.page.reloadWithFlags(fresh ? LOAD_FLAGS_BYPASS_CACHE | (tab.vpn ? 0 : LOAD_FLAGS_BYPASS_PROXY) : LOAD_FLAGS_NONE);
+  }
+
+  /**
+   * Switches the VPN on or off for a tab, and loads its page again. That one starts anew: it
+   * can't go back to the pages before, and doesn't know the user from the other tabs.
+   */
+  async setVpn(tab, on) {
+    if (tab.vpn === on || tab.closing || !(await this.#mayLeave(tab)) || !this.list.includes(tab)) {
+      return;
+    }
+    const { url } = tab;
+    this.#removePage(tab);
+    Object.assign(tab, { vpn: on, history: null, state: null, crashed: false, icon: "", asked: null });
+    tab.recording.clear();
+    if (on) {
+      Vpn.use(tab);
+    } else {
+      Vpn.release(tab);
+    }
+    if (url && (tab === this.active || on)) {
+      this.load(tab, url);
+    } else if (tab === this.active) {
+      this.#swapPages();
+    }
+    this.events.onPage(tab);
   }
 
   #createPage(tab, { url, openWindowInfo, name, remoteType }) {
     const page = this.document.createXULElement("browser");
     // Belongs to the system's global, so holding on to it doesn't keep this window alive.
     page.permanentKey = new (Cu.getGlobalForObject(Services).Object)();
-    remoteType ??= ChromeUtils.predictRemoteTypeForURI(url || "about:blank", { window: this.window });
+    remoteType ??= ChromeUtils.predictRemoteTypeForURI(url || "about:blank", {
+      window: this.window,
+      userContextId: tab.vpn ? VPN_CONTAINER : 0,
+    });
     const attributes = {
       type: "content",
       messagemanagergroup: "browsers",
@@ -367,6 +418,7 @@ export class Tabs {
       ...(remoteType && { remote: "true", remoteType }),
       ...(openWindowInfo?.parent && { initialBrowsingContextGroupId: openWindowInfo.parent.group.id }),
       ...(name && { name }),
+      ...(tab.vpn && { usercontextid: VPN_CONTAINER }),
     };
     for (const [attribute, value] of Object.entries(attributes)) {
       page.setAttribute(attribute, value);
@@ -599,6 +651,9 @@ export class Tabs {
   wake(tab) {
     if (tab.page || tab.empty) {
       return;
+    }
+    if (tab.vpn) {
+      Vpn.connect();
     }
     if (!tab.history) {
       this.load(tab, tab.url);

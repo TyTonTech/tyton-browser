@@ -4,7 +4,8 @@ A lightweight personal web browser for Windows. Since version 0.5.0 it is built 
 open-source engine that Mozilla makes for Firefox, slimmed down and with a window, an ad blocker
 and an updater of its own. Versions up to 0.4 used Microsoft's WebView2.
 
-TyTon Browser is a separate project. It isn't made, supported or endorsed by Mozilla.
+TyTon Browser is a separate project. It isn't made, supported or endorsed by Mozilla or by the
+Tor Project.
 
 ![TyTon Browser's dark window with one tab open on NASA's Earth page. The shield button beside the address bar shows 3 blocked requests.](docs/screenshot.png)
 
@@ -38,10 +39,11 @@ version stays in `%LOCALAPPDATA%\PersonalBrowser` until you delete it.
   sight gives memory back after a few seconds, and one that wasn't used for an hour goes to sleep
   and gives back all of it, unless it still plays, records or holds something you typed.
 - **Built-in ad and tracker blocker**, inside the engine (below).
+- **Built-in VPN** for single tabs, free and without an account, over the Tor network (below).
 - **Video**: YouTube, Twitch, 4K, HDR and HEVC where the graphics card supports them,
   protected video (Widevine), and a small window that stays in front while you do something else.
-- **Bookmarks bar**, and an address bar that suggests pages you visited. What you type there
-  isn't sent anywhere until you press Enter.
+- **Bookmarks bar** with each website's icon, and an address bar that suggests pages you visited.
+  What you type there isn't sent anywhere until you press Enter.
 - **Passwords**: it offers to save them, keeps them encrypted and fills them in. The menu button's
   *Import passwords* takes over those of another browser from the CSV file that it exports.
 - **Downloads** list, printing, PDF files with search, spell checking, find on page, page zoom,
@@ -103,6 +105,26 @@ unbreak and badware, EasyList, EasyPrivacy and Peter Lowe's list) and keeps them
 
 Twitch puts its ads inside the video stream itself, so blocking requests can't remove them.
 
+## VPN
+
+The key button beside the shield sends one tab through the [Tor network](https://www.torproject.org),
+which is run by volunteers around the world. Websites in that tab then see an address of that network
+instead of yours. It is off at first, and all other tabs keep their full speed.
+
+- The first use downloads a small program (5 MB) from this repository's releases. TyTon only runs it
+  if its checksum is the one that it knows.
+- **If the connection breaks, the tab stops loading** instead of going on with your own address.
+- Calls (WebRTC) don't work in a VPN tab, because they could give your address away.
+- It is slower than a normal tab, and some websites refuse visitors from Tor or ask them for more checks.
+- It only covers the tab. Other programs, the browser's own updates and the ad blocker's lists don't
+  go through it. It isn't meant for torrents, which overload the network.
+- It hides your address, but **it doesn't make you anonymous**. A website can still recognize the
+  browser, or you when you sign in. If you need to be anonymous, use
+  [Tor Browser](https://www.torproject.org/download/).
+
+This product is produced independently from the Tor® anonymity software and carries no guarantee
+from [The Tor Project](https://www.torproject.org) about quality, suitability or anything else.
+
 ## What is where
 
 - `tyton/` is the browser on top of the engine: `window/` (the window and its helpers in pages),
@@ -110,13 +132,15 @@ Twitch puts its ads inside the video stream itself, so blocking requests can't r
   of it), `branding/` and `installer/` (which files belong to the finished program).
 - `patches/engine.patch` holds TyTon's changes to the engine's own files.
 - `launcher/` is `tyton-browser.exe`, in Rust. It starts the newest version and brings updates in.
+- `vpn/` is `tyton-vpn.exe`, in Rust. It connects VPN tabs to the Tor network, with the Tor Project's
+  [Arti](https://gitlab.torproject.org/tpo/core/arti).
 - `installer/` makes the installer, with [Inno Setup](https://jrsoftware.org/isinfo.php).
 - `tests/` drives the finished browser with a real mouse and keyboard.
 - `tools/` builds, checks and measures.
 
 ## Build it
 
-The engine's source isn't in this repository. TyTon 0.5.3 is made from Firefox 162.0.2, tag
+The engine's source isn't in this repository. TyTon 0.5.4 is made from Firefox 162.0.2, tag
 [`FIREFOX_162_0_2_RELEASE`](https://github.com/mozilla-firefox/firefox/tree/FIREFOX_162_0_2_RELEASE).
 
 1. Get what [Mozilla's guide for Windows](https://firefox-source-docs.mozilla.org/setup/windows_build.html)
@@ -137,7 +161,11 @@ back to the version before.
 A release is also tuned with a recording of the browser at work: `tools/record-profile.py`. Some
 scripts contain the folders of the computers they were written for.
 
-`cargo test` in `launcher/` tests the starter, `tools/test-shield.sh` the ad blocker, and
+`cargo build --release` in `vpn/` builds the VPN's program. Its address and checksum are in the setting
+`tyton.vpn.program` (`tyton/window/defaults/preferences/tyton.js`), so each version of TyTon takes only
+the one that it was made with.
+
+`cargo test` in `launcher/` tests the starter, in `vpn/` the VPN's program, `tools/test-shield.sh` the ad blocker, and
 `tests/run.sh` the window.
 
 ## License
@@ -149,5 +177,8 @@ The engine is made by Mozilla and its contributors and is under the
 [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). So are TyTon's changes to it
 (`patches/engine.patch`) and the files in `tyton/` that say so. Other parts of the engine have
 licenses of their own, which `about:license` in the browser lists.
+
+The VPN's program contains Arti and other packages, whose licenses are in
+[`vpn/THIRD-PARTY.txt`](vpn/THIRD-PARTY.txt).
 
 Firefox and Mozilla are trademarks of the Mozilla Foundation.

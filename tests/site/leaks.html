@@ -1,0 +1,15 @@
+<!doctype html>
+<title>leaks</title>
+<link rel="dns-prefetch" href="//looked-up.test">
+<link rel="preconnect" href="http://connected.test">
+<img src="http://picture.test/icon.png">
+<iframe src="http://frame.test/two.html"></iframe>
+<a id="new" href="http://new.test/two.html" target="_blank" rel="noopener">new</a>
+<a id="named" href="http://named.test/two.html" target="_blank" rel="opener">named</a>
+<a id="plain" href="http://plain.test/two.html">plain</a>
+<script>
+  fetch("http://fetched.test/config.json").catch(() => {});
+  new WebSocket("ws://socket.test/").onerror = () => {};
+  navigator.sendBeacon("http://beacon.test/");
+  new Worker(URL.createObjectURL(new Blob(['fetch("http://worker.test/config.json").catch(() => {})'])));
+</script>

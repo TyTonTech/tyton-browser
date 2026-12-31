@@ -7,6 +7,8 @@
  * helper per process about all wishes there, and waits for its answer.
  */
 
+import { VPN_CONTAINER } from "resource://tyton/modules/VpnContainer.sys.mjs";
+
 const lazy = {};
 ChromeUtils.defineLazyGetter(lazy, "mediaManager", () =>
   Cc["@mozilla.org/mediaManagerService;1"].getService(Ci.nsIMediaManagerService)
@@ -26,7 +28,8 @@ export class DevicesChild extends JSProcessActorChild {
     switch (topic) {
       case "PeerConnection:request":
         // Talking to another computer needs no permission. The camera or microphone in a call does.
-        Services.obs.notifyObservers(null, "PeerConnection:response:allow", subject.callID);
+        // But it shows the user's own address, which a VPN tab must not.
+        Services.obs.notifyObservers(null, `PeerConnection:response:${isVpn(subject) ? "deny" : "allow"}`, subject.callID);
         break;
       case "getUserMedia:request":
         this.#ask(subject).catch(error => {
@@ -90,6 +93,11 @@ export class DevicesChild extends JSProcessActorChild {
       ].filter(Boolean),
     });
   }
+}
+
+function isVpn({ windowID }) {
+  const window = Services.wm.getOuterWindowWithId(windowID);
+  return !window || window.browsingContext.originAttributes.userContextId === VPN_CONTAINER;
 }
 
 /** Whether a page lets just any website inside it use the devices. The user can't tell who that is. */
