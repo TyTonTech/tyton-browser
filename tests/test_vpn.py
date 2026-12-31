@@ -262,6 +262,20 @@ def test_sleeping_reopened_and_restored_tabs_stay_in_the_vpn(vpn, site):
     assert sorted(saved) == [False, True]
 
 
+def test_a_window_whose_first_tab_is_a_vpn_tab(start):
+    """As after an update: nothing is connected yet when that tab comes back."""
+    browser = start()
+    browser.js("""
+      const { App } = ChromeUtils.importESModule("resource://tyton/modules/App.sys.mjs");
+      App.openWindow({ tabs: [{ url: args[0], vpn: true }, { url: args[0] }], active: 0 });
+    """, START)
+    browser.wait(lambda: browser.value("[...Services.wm.getEnumerator('navigator:browser')].length") == 2, "the window")
+    browser.wait(lambda: browser.value("tyton?.tabs.list.map(tab => tab.vpn)") == [True, False], "both tabs")
+    browser.wait(lambda: browser.value("tyton.tabs.active.url") == START and not browser.value("tyton.tabs.active.loading"), "the page")
+    assert browser.value("document.querySelector('#vpn').classList.contains('on')")
+    browser.wait(lambda: "start.test" in browser.hosts(), "the request through the VPN")
+
+
 def test_the_program_ends_with_the_browser(vpn):
     def alive():
         return subprocess.run(["pgrep", "-f", f"{vpn.profile}/vpn/"], capture_output=True).returncode == 0

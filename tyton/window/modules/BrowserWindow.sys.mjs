@@ -286,7 +286,10 @@ export class BrowserWindow {
   }
 
   #onVpn() {
-    this.toolbar.showVpn(this.tabs.active);
+    // There is no tab yet if the first one that comes back is a VPN tab.
+    if (this.tabs.active) {
+      this.toolbar.showVpn(this.tabs.active);
+    }
     for (const tab of this.tabs.list) {
       if (tab.vpn && Vpn.state === "failed") {
         this.#offerWithoutVpn(tab).catch(console.error);

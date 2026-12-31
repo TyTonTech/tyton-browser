@@ -55,15 +55,16 @@ def count():
 
 class Browser(Connection):
     def log_text(self):
-        return open(log, errors="replace").read()
+        return ""
 
 
 browser = Browser()
-log = os.path.join(folder, "log.txt")
 results = {"program, MB": round(len(data) / 1e6, 1)}
 browser.program = subprocess.Popen(
     [os.path.join(engine, "tyton.exe"), "--profile", profile, "--marionette", "--no-remote", "about:blank"],
-    env={**os.environ, "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1"}, stdout=open(log, "w"), stderr=subprocess.STDOUT)
+    env={**os.environ, "MOZ_REMOTE_ALLOW_SYSTEM_ACCESS": "1"},
+    # As from the desktop, so without input and output. A log here once hid that the VPN didn't work without one.
+    creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
 VPN = "ChromeUtils.importESModule('resource://tyton/modules/Vpn.sys.mjs').Vpn"
 CHECK = "https://check.torproject.org/api/ip"
 
@@ -92,7 +93,7 @@ try:
         before = time.time()
         browser.js("await tyton.tabs.setVpn(tyton.tabs.active, true);")
         browser.wait(lambda: browser.value(VPN + ".state") in ("on", "failed"), "the connection", 200)
-        assert browser.value(VPN + ".state") == "on", browser.log_text()[-2000:]
+        assert browser.value(VPN + ".state") == "on", "The VPN didn't connect"
         return round(time.time() - before, 1)
 
     results["first connection, s"] = connect()

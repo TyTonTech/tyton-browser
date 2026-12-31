@@ -186,7 +186,13 @@ async function begin(mine) {
   if (attempt !== mine) {
     return;
   }
-  const process = await lazy.Subprocess.call({ command: program, arguments: [PathUtils.join(FOLDER, "network")] });
+  const process = await lazy.Subprocess.call({
+    command: program,
+    arguments: [PathUtils.join(FOLDER, "network")],
+    // Otherwise it gets TyTon's own. Opened from the desktop, TyTon has none, and then Windows
+    // gives the program nothing at all, not even what is written to it.
+    stderr: "stdout",
+  });
   if (attempt !== mine) {
     process.kill();
     return;
